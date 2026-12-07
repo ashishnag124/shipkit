@@ -1,0 +1,67 @@
+# Usability review history
+
+Four simulated reviews were run by AI agents role-playing family members. Accounts and logins were spoofed; scripts and the setup window were run in throwaway home folders. Treat these as the backlog and the acceptance bar.
+
+## Personas (use these for every future review round)
+
+**Linda, 62 (low-tech).** MacBook for email, Facebook, shopping, FaceTime; iPhone. Has never opened Terminal and doesn't know what it is. Loses track of new windows/tabs. Doesn't know GitHub, domains, DNS, tokens, APIs. Has a Squarespace pottery site at lindaspottery.com with Google Workspace email (set up by her nephew years ago; she doesn't know the details). Wants a simple order-request form, "maybe an app someday". Reads every word literally, worries about breaking her email or being charged, gives up if she feels stupid.
+
+**Raj, 35 (low-tech, impatient).** Restaurant manager; lives on his iPhone; MacBook for spreadsheets, Google Docs, Netflix. Never used Terminal, no GitHub account, doesn't know repo/DNS/API key. Bought rajeats.com on GoDaddy two years ago, never used it. Wants an iPhone loyalty/punch-card app for his restaurant's regulars on the App Store plus a simple website. Skims, clicks the big button, skips explanations, hates long pages and surprises; will pay if clearly needed.
+
+(Round 1 used more tech-savvy versions of both; rounds 2+ use the versions above — the real use case.)
+
+## Scores so far
+
+| Round | What was tested | Linda | Raj |
+|---|---|---|---|
+| 1 | Chat-only skill v1 (tech-savvy personas) | 5/10 | 6/10 |
+| 2 | Skill v2 + local browser setup window (low-tech personas) | Usability 4 · Simplicity 6 · Overall 5 | Usability 5 · Simplicity 6 · Overall 5 |
+
+**Target: both personas ≥ 7/10 on Usability, Simplicity and Overall.** Neither would currently finish without calling for help.
+
+## Round 2 findings (setup window) — open unless marked fixed in code
+
+Shared (confirmed in code):
+1. **Green ticks lie.** "Done — next" marked steps ✓ without running the check. Both ended with all steps green while logins had failed. → Partially addressed in round-3 code: `check_setup.sh --record` + `state.verified`; the UI still needs "Done" to run the check and show amber "Not working yet — Try again / Finish later".
+2. **Memory written with false facts.** Save wrote "these are already connected" regardless. → Round-3 `renderProfile` now only calls verified services "connected" and lists the rest under "Not set up yet"; `sync_profile.sh --verify` runs checks first. UI must use it.
+3. **False "RESUME" on a fresh Mac** (install.sh created state.json). → Fixed in round-3 scripts.
+4. **Hardest step first:** Homebrew/Node in Terminal before the window existed. → Moot in the Electron app (bundles Node); the app must install the toolkit via GUI-only flows (see HANDOFF).
+5. **Tools check didn't list gh/eas/railway**, so users skipped the install line. → Round-3 `check_setup.sh prereqs` covers the whole toolkit via `mac_setup.sh status`.
+
+Linda-specific:
+6. **Reloading the page locked her out** ("link expired… go back to Terminal"). → Moot in Electron; for browser dev-mode, token cookie added.
+7. **Every radio click / check scrolled the page to the top**; new questions and check results appeared off-screen.
+8. **Helper stopped → silent "Failed to fetch"**, Next kept going without saving. Needs a persistent "lost connection" banner and blocked navigation.
+9. **Cloudflare signup may prompt her to add a website**; adding lindaspottery.com would trigger "change your nameservers" emails and risk her email. Needs a bold warning: "If Cloudflare asks you to add a website, click Skip."
+10. **GitHub login juggled three windows** (code in Terminal, typed into a browser tab she might not notice). → Round-3 server runs `gh auth login --web` as a job and the UI should show the code large with "Copy code & open GitHub".
+11. `npx wrangler login` "Ok to proceed?" and a long permissions page alarmed her — add "It lists many permissions — this is normal. Click Allow."
+12. Git identity: red ✕ "git identity not set" after a successful login; the suggested `…@users.noreply.github.com` email worried her. → Auto-apply when empty; add "This does not change your lindaspottery.com email."
+13. Domain "Don't touch it" path: intro promised project.lindaspottery.com, then said it won't happen; 15-min estimate with nothing to do; "Skip" dropped her "don't touch" note from memory.
+14. Finish: final check ran before save so it said "not written yet"; raw file paths shown; "Claude app: paste the Defaults section" with nothing to paste; the Copy button on "Setup's done — do the test deploy" invited pasting into Terminal instead of Claude.
+15. "Explain everything" choice changed nothing; time estimates disagreed (welcome "1–2 hours" vs header "~39 min").
+16. "Where did you buy it?" had no "Not sure" option. → Add whois lookup ("Find out for me").
+
+Raj-specific:
+17. **Resume landed on "Save & finish"** instead of the iPhone step he'd skipped while waiting for Apple (skipped counted as handled).
+18. **Domain page too long and out of order:** step numbering restarted (1-2, 1-2-3, 1-4); nameserver boxes shown on a path that doesn't use them; GoDaddy "parking records" jargon; DNSSEC step referenced "the same DNS page" before describing it; DNS-token section shown before the domain was active on Cloudflare (rajeats.com not in Cloudflare's token zone list → stuck → clicked Done → never returned). Split into "Part 1 now" and "Part 2 after Cloudflare emails you". GoDaddy now calls it **Domain Portfolio**, shows a warning to click Continue, and may email a verification code.
+19. **Narrow window (<860px)**: sidebar stacks on top; each Next jumps back to the top so content starts below the fold. Collapse nav into a one-line "Step 5 of 9 ▾" bar.
+20. Plans page ~2,500px tall with 7 questions ("homework"). Progressive reveal; tuck merge policy and "other AI tools" under "More options".
+21. **Business ownership never asked.** Enrolling as Individual puts Raj's name as the App Store seller for a restaurant he doesn't own. Ask "Who will the app belong to?" (me / my own business / a company — needs D-U-N-S & organization enrollment / someone else's business — they should enroll).
+22. Apple enrollment tick was optional; skimmed past; 48-hour wait surprised him later.
+23. Terminal help repeated on every step = noise for skimmers.
+24. Cost table showed "Expo (if chosen)" even though he chose Expo.
+
+What worked (keep): plain warm tone; jargon defined; live cost table and money callouts; Copy buttons; Apple started early; secrets saved in-window, never in chat; .p8 file picker; "Don't touch it (recommended)" default for live domains; sidebar progress; clear hand-back to Claude at the end.
+
+## Round 1 findings (chat-only skill) — mostly fixed in v2/v3 code, keep as regression checks
+
+- Secrets via TextEdit: a pasted token with a leading space made the sourced file print the token into Claude's transcript and still report "No problems found". → Fixed: `set_secret.sh` cleans/validates; `check_setup.sh` parses `KEY=value` without executing.
+- Expo: accounts created via "Sign in with GitHub" have no password → use `eas login --browser`. First `eas build -p ios` must be interactive (Apple ID + 2FA) to create certificates; EAS env vars are `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID`, `EXPO_ASC_ISSUER_ID`, `EXPO_APPLE_TEAM_ID`, `EXPO_APPLE_TEAM_TYPE`.
+- DNSSEC must be turned off at the registrar before switching nameservers, or the domain stops resolving.
+- Cloudflare quick-scan may miss Google DKIM (`google._domainkey`); live-email domains must be snapshotted and compared before switching (implemented: `state.mjs dns-snapshot` / `dns-compare`, which queries the assigned Cloudflare nameserver directly).
+- Workers custom domains require the zone on Cloudflare; "keep DNS at registrar" means projects use `*.workers.dev` or a CNAME-capable host (Railway).
+- Railway: when the 30-day trial ends, services STOP until the user picks Free ($0, sleeps when idle) or Hobby ($5/mo). Not automatic. Offer a calendar reminder.
+- `gh auth status` exits 1 if *any* stored account is broken → use `gh auth status --active`.
+- Leftover `GH_TOKEN`/`GITHUB_TOKEN`/`CLOUDFLARE_API_TOKEN`/`RAILWAY_TOKEN` in shell files override browser logins → detect (names only) and offer to comment out.
+- Empty repo smoke test fails (`gh pr create` has no base) → `gh repo create … --add-readme`.
+- Long waits (Apple enrollment, nameserver change) must start first.

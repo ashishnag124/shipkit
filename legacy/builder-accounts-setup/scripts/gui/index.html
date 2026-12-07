@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get set up to build apps</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --ink: #1d2320; --muted: #5d6762; --line: #e3e1da;
+    --accent: #2f6f5e; --accent-ink: #ffffff; --accent-soft: #e6f1ed;
+    --warn-bg: #fff6e0; --warn-line: #e3b34a; --info-bg: #eef3fb; --info-line: #9db6e0;
+    --bad: #b3372c; --ok: #2f7a43; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  a { color: var(--accent); font-weight: 600; }
+  .app { display: grid; grid-template-columns: 270px 1fr; min-height: 100vh; }
+  nav { background: #eeece6; border-right: 1px solid var(--line); padding: 28px 18px; position: sticky; top: 0; height: 100vh; overflow: auto; }
+  nav h1 { font-size: 18px; margin: 0 0 4px; }
+  nav .sub { color: var(--muted); font-size: 14px; margin: 0 0 22px; }
+  nav ol { list-style: none; padding: 0; margin: 0; }
+  nav li button { all: unset; display: flex; gap: 10px; align-items: center; width: 100%; padding: 9px 10px; border-radius: 10px; cursor: pointer; font-size: 15px; }
+  nav li button:hover { background: #e4e2da; }
+  nav li button[aria-current="step"] { background: var(--card); box-shadow: 0 1px 0 var(--line); font-weight: 650; }
+  nav .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #b9bdb7; display: grid; place-items: center; font-size: 12px; flex: none; color: #fff; }
+  nav .dot.done { background: var(--ok); border-color: var(--ok); }
+  nav .dot.skipped { background: #c9ccc6; border-color: #c9ccc6; }
+  nav .foot { margin-top: 26px; font-size: 13px; color: var(--muted); }
+  main { padding: 36px 40px 80px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); max-width: 780px; padding: 30px 34px; }
+  .meta { color: var(--muted); font-size: 14px; letter-spacing: .02em; }
+  h2 { font-size: 28px; margin: 4px 0 6px; line-height: 1.2; }
+  h3 { font-size: 19px; margin: 28px 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 18px; font-size: 18px; }
+  ol.steps { padding-left: 0; list-style: none; counter-reset: s; margin: 10px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 2px 0 12px 42px; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 15px; }
+  .callout { border: 1px solid var(--info-line); background: var(--info-bg); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+  .callout.warn { border-color: var(--warn-line); background: var(--warn-bg); }
+  .callout.money { border-color: #c7b4e6; background: #f5f0fc; }
+  .callout b:first-child { display: block; margin-bottom: 2px; }
+  .code { display: flex; align-items: stretch; margin: 8px 0 12px; border-radius: 10px; overflow: hidden; border: 1px solid #2a312e; }
+  .code code { flex: 1; background: #1f2624; color: #e9f1ec; padding: 12px 14px; font: 15px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
+  .code button { border: 0; background: #33403b; color: #fff; padding: 0 16px; cursor: pointer; font: inherit; font-size: 14px; }
+  .code button:hover { background: #42524c; }
+  label.field { display: block; margin: 14px 0; }
+  label.field > span { display: block; font-weight: 600; margin-bottom: 5px; }
+  label.field small, .hint { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+  input[type=text], input[type=password], input[type=email], select { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid #c9cdc6; border-radius: 9px; background: #fff; }
+  input:focus, select:focus, button:focus-visible { outline: 3px solid #9bcab9; outline-offset: 1px; }
+  .choices { display: grid; gap: 8px; margin: 8px 0 14px; }
+  .choice { display: flex; gap: 12px; align-items: flex-start; border: 1px solid #d7dad3; border-radius: 10px; padding: 11px 14px; cursor: pointer; background: #fff; }
+  .choice:hover { border-color: #a9b5ae; }
+  .choice input { margin-top: 5px; accent-color: var(--accent); width: 17px; height: 17px; flex: none; }
+  .choice.on { border-color: var(--accent); background: var(--accent-soft); }
+  .choice b { display: block; }
+  .choice span.d { color: var(--muted); font-size: 15px; }
+  .q { font-weight: 650; margin: 22px 0 2px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row > input { flex: 1; min-width: 220px; }
+  .btn { font: inherit; font-weight: 600; border-radius: 10px; padding: 10px 18px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  .btn:hover { filter: brightness(1.07); }
+  .btn.ghost { background: transparent; color: var(--accent); }
+  .btn.plain { background: transparent; color: var(--muted); border-color: transparent; }
+  .btn:disabled { opacity: .55; cursor: wait; }
+  .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--line); gap: 10px; flex-wrap: wrap; }
+  .results { margin: 10px 0; padding: 0; list-style: none; }
+  .results li { padding: 6px 0 6px 30px; position: relative; }
+  .results li::before { position: absolute; left: 0; top: 5px; font-weight: 700; }
+  .results li.ok::before { content: "✓"; color: var(--ok); }
+  .results li.bad::before { content: "✕"; color: var(--bad); }
+  .results li.off::before { content: "–"; color: #9aa09a; }
+  .results li.bad { color: var(--bad); }
+  .saved { color: var(--ok); font-weight: 600; }
+  .err { color: var(--bad); font-weight: 600; }
+  details { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 12px 0; background: #fbfaf7; }
+  details summary { cursor: pointer; font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 10px 0; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; word-break: break-word; }
+  th { color: var(--muted); font-weight: 600; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: 13px; font-weight: 600; background: #eceee9; }
+  .pill.same { background: #e1f1e6; color: var(--ok); } .pill.missing, .pill.different { background: #f9e1de; color: var(--bad); }
+  .cost { width: 100%; } .cost td:last-child { text-align: right; white-space: nowrap; }
+  .toast { position: fixed; bottom: 20px; right: 20px; background: #1f2624; color: #fff; padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  @media (max-width: 860px) { .app { grid-template-columns: 1fr; } nav { position: static; height: auto; } main { padding: 18px; } .card { padding: 22px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav aria-label="Setup steps">
+    <h1>Build-and-ship setup</h1>
+    <p class="sub">Everything saves as you go. You can close this and come back.</p>
+    <ol id="nav"></ol>
+    <div class="foot">To reopen later: ask Claude <i>"continue my setup"</i>, or run<br><code>node ~/.config/ai-builder/bin/gui/server.mjs</code></div>
+  </nav>
+  <main><div class="card" id="main" aria-live="polite">Loading…</div></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("t") || sessionStorage.getItem("setupToken");
+if (TOKEN) { sessionStorage.setItem("setupToken", TOKEN); history.replaceState(null, "", "/"); }
+let V = null;          // view from server: {state, services, secrets, snapshot, ...}
+let cur = "welcome";
+const checkCache = {};
+
+// ---------- helpers ----------
+const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const S = () => V.state;
+const get = (path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), S());
+function patchFor(path, value) { const keys = path.split("."), p = {}; let o = p; keys.forEach((k, i) => { if (i === keys.length - 1) o[k] = value; else o = o[k] = {}; }); return p; }
+function setLocal(path, value) { const keys = path.split("."); let o = V.state; keys.slice(0, -1).forEach((k) => { if (typeof o[k] !== "object" || o[k] === null) o[k] = {}; o = o[k]; }); o[keys.at(-1)] = value; }
+
+async function api(path, body) {
+  const res = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "X-Setup-Token": TOKEN, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => ({ error: "The setup helper stopped. Restart it from Terminal." }));
+  if (!res.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+let saveTimer, pending = {};
+function deepMerge(a, b) { for (const [k, v] of Object.entries(b)) { if (v && typeof v === "object" && !Array.isArray(v)) { a[k] = deepMerge(a[k] && typeof a[k] === "object" ? a[k] : {}, v); } else a[k] = v; } return a; }
+function save(path, value, rerender) {
+  setLocal(path, value);
+  deepMerge(pending, patchFor(path, value));
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 350);
+  if (rerender) { renderNav(); render(); }
+}
+async function flush() { const p = pending; pending = {}; if (!Object.keys(p).length) return; try { const v = await api("/api/state", { patch: p }); V.services = v.services; } catch (e) { toast(e.message); } }
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+
+// ---------- UI building blocks ----------
+const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text || url)}</a>`;
+const code = (cmd) => `<div class="code"><code>${esc(cmd)}</code><button type="button" data-copy="${esc(cmd)}">Copy</button></div>`;
+const callout = (kind, title, body) => `<div class="callout ${kind}"><b>${title}</b>${body}</div>`;
+const steps = (items) => `<ol class="steps">${items.filter(Boolean).map((i) => `<li>${i}</li>`).join("")}</ol>`;
+function radios(path, opts, rerender = true) {
+  const v = get(path);
+  return `<div class="choices" role="radiogroup">${opts.map((o) => `<label class="choice ${v === o.v ? "on" : ""}"><input type="radio" name="${esc(path)}" value="${esc(o.v)}" ${v === o.v ? "checked" : ""} data-path="${esc(path)}" ${rerender ? "data-rerender" : ""}><span><b>${o.label}</b>${o.d ? `<span class="d">${o.d}</span>` : ""}</span></label>`).join("")}</div>`;
+}
+function checks(path, opts) {
+  const arr = get(path) || [];
+  return `<div class="choices">${opts.map((o) => `<label class="choice ${arr.includes(o.v) ? "on" : ""}"><input type="checkbox" value="${esc(o.v)}" ${arr.includes(o.v) ? "checked" : ""} data-array="${esc(path)}"><span><b>${o.label}</b>${o.d ? `<span class="d">${o.d}</span>` : ""}</span></label>`).join("")}</div>`;
+}
+function tick(key, html) {
+  const on = !!(get("status.ticks") || {})[key];
+  return `<label class="choice ${on ? "on" : ""}"><input type="checkbox" data-tick="${esc(key)}" ${on ? "checked" : ""}><span>${html}</span></label>`;
+}
+function field(path, label, opts = {}) {
+  return `<label class="field"><span>${label}</span><input type="${opts.type || "text"}" data-path="${esc(path)}" value="${esc(get(path) ?? opts.def ?? "")}" placeholder="${esc(opts.ph || "")}" autocomplete="off" spellcheck="false">${opts.hint ? `<small>${opts.hint}</small>` : ""}</label>`;
+}
+function secret(name, label, hint) {
+  const has = V.secrets[name];
+  return `<label class="field"><span>${label} ${has ? `<span class="saved">✓ saved</span>` : ""}</span>
+    <div class="row"><input type="password" id="sec-${name}" placeholder="${has ? "Saved — paste again only to replace it" : "Paste here (⌘V)"}" autocomplete="off" spellcheck="false">
+    <button type="button" class="btn" data-secret="${name}">Save securely</button></div>
+    <small>${hint || ""} Stored only on this Mac in a private file. It's never shown again, here or to Claude.</small><span id="secmsg-${name}" class="hint"></span></label>`;
+}
+function checkBox(service, label) {
+  const r = checkCache[service];
+  const list = r ? `<ul class="results">${r.items.map((i) => `<li class="${i.status}">${esc(i.text)}</li>`).join("")}</ul>` : "";
+  return `<div class="callout" style="background:#fbfaf7;border-color:var(--line)"><div class="row" style="justify-content:space-between"><b style="margin:0">${label || "Check that it worked"}</b><button type="button" class="btn ghost" data-check="${service}">${r ? "Check again" : "Check now"}</button></div><div id="check-${service}">${list}</div></div>`;
+}
+const terminalHelp = () => `<details><summary>How do I use Terminal?</summary>
+  ${steps([
+    "<b>Open a new Terminal window.</b> If Claude is running in Terminal, click on that window and press <b>⌘N</b> for a new one (don't type into Claude's window). Otherwise press <b>⌘Space</b>, type <b>Terminal</b>, press <b>Enter</b>.",
+    "Click <b>Copy</b> on the grey box here, click in the Terminal window, press <b>⌘V</b>, then <b>Enter</b>.",
+    "If it asks for a <b>password</b>, type your Mac login password. Nothing appears while you type — that's normal. Press <b>Enter</b>. Touch ID doesn't work here.",
+    "To copy text <i>from</i> Terminal: drag across it with the mouse, then press <b>⌘C</b>.",
+  ])}</details>`;
+const tag = (b) => `<button type="button" class="btn plain" data-goto="${b}">`;
+
+// ---------- step definitions ----------
+function stepList() {
+  const s = S(), p = s.plans || {}, d = s.domain || {};
+  const list = [
+    { id: "welcome", title: "Welcome", min: 2 },
+    { id: "plans", title: "What you'll build", min: 4 },
+  ];
+  if (p.ios === "now") list.push({ id: "early", title: "Start Apple sign-up", min: 10 });
+  list.push({ id: "mac", title: "Tools on your Mac", min: 10, svc: "prereqs" });
+  list.push({ id: "github", title: "GitHub", min: 10, svc: "github" });
+  list.push({ id: "cloudflare", title: "Cloudflare", min: 8, svc: "cloudflare" });
+  if (d.situation && d.situation !== "none") list.push({ id: "domain", title: "Your domain", min: d.situation === "elsewhere-live" && d.dnsPlan === "cloudflare" ? 30 : 15, svc: "domain" });
+  if (p.data === "railway") list.push({ id: "railway", title: "Railway", min: 8, svc: "railway" });
+  if (p.ios === "now") list.push({ id: "apple", title: "iPhone apps", min: 20, svc: "apple" });
+  list.push({ id: "finish", title: "Save & finish", min: 5 });
+  return list;
+}
+const statusOf = (id) => (get("status") || {})[id];
+
+function renderNav() {
+  const list = stepList();
+  document.getElementById("nav").innerHTML = list.map((st, i) => {
+    const s = statusOf(st.id);
+    return `<li><button type="button" data-goto="${st.id}" ${st.id === cur ? 'aria-current="step"' : ""}><span class="dot ${s || ""}">${s === "done" ? "✓" : s === "skipped" ? "–" : ""}</span>${i + 1}. ${esc(st.title)}</button></li>`;
+  }).join("");
+}
+
+const R = {};
+
+R.welcome = () => `
+  <h2>Let's get you set up to build real apps</h2>
+  <p class="lede">This window walks you through creating a few free accounts and connecting them to this Mac, so Claude can build websites and apps for you, put them online, and share them — without asking you to set anything up again.</p>
+  ${field("name", "Your first name", { ph: "e.g. Linda" })}
+  <p class="q">How comfortable are you with computers?</p>
+  ${radios("level", [
+    { v: "new", label: "Explain everything", d: "I'm new to coding and Terminal. Go step by step." },
+    { v: "comfortable", label: "I'm comfortable", d: "I've used Terminal before. Keep it short." },
+  ], false)}
+  ${callout("", "How long this takes", "About 1–2 hours of clicking, spread over as many sittings as you like. Two things involve waiting (Apple's approval and moving a domain), so we start those early.")}
+  ${callout("money", "About money", "Most of this is free. Only <b>Apple</b> ($99/year, only for iPhone apps) and <b>buying a new domain</b> (~$10–15/year) ask for a card. If any other page asks for a card, stop and ask Claude.")}
+  <p class="hint">Words you'll see: <b>repo</b> = a project's folder of code on GitHub · <b>PR (pull request)</b> = a proposed change you can review before it's added · <b>token / API key</b> = a long password that lets a tool act for you · <b>DNS</b> = the internet's address book for your domain · <b>nameservers</b> = which company runs that address book.</p>`;
+
+R.plans = () => {
+  const p = S().plans || {}, d = S().domain || {};
+  const cost = [["Your Claude plan", "already paying"], ["GitHub", "free"], ["Cloudflare (hosting)", "free"]];
+  if (d.situation === "buy") cost.push(["New domain (Cloudflare)", "~$10–15/yr"]);
+  else if (d.situation && d.situation !== "none") cost.push(["Your domain", "already paying"]);
+  if (p.data === "railway") cost.push(["Railway", "free 30 days, then $0 (sleeps) or $5/mo"]);
+  if (p.ios === "now") cost.push(["Apple Developer Program", "$99/yr"], ["Expo (if chosen)", "free"]);
+  const live = d.situation === "elsewhere-live";
+  return `
+  <h2>What do you want to build?</h2>
+  <p class="lede">Your answers decide which steps you'll see. You can change them later.</p>
+  <p class="q">Will your apps need to save information (sign-ups, orders, lists)?</p>
+  ${radios("plans.data", [
+    { v: "none", label: "No — just web pages for now" },
+    { v: "cloudflare", label: "Yes, simple things (forms, lists)", d: "Keeps everything on Cloudflare. One fewer account. Recommended to start." },
+    { v: "railway", label: "Yes, a real server or bigger database", d: "Adds Railway. Free for 30 days, then $0 (sleeps when idle) or $5/month." },
+  ])}
+  <p class="q">iPhone apps?</p>
+  ${radios("plans.ios", [
+    { v: "no", label: "No" }, { v: "later", label: "Maybe later", d: "Skip the Apple steps today. You can add them any time." },
+    { v: "now", label: "Yes, set it up now", d: "Needs Apple's developer membership: $99/year, approval takes up to 2 days." },
+  ])}
+  ${p.ios === "now" ? `<p class="q">How should iPhone apps be built?</p>${radios("plans.iosPath", [
+    { v: "expo", label: "The simple way (Expo)", d: "One codebase, builds happen online. Recommended." },
+    { v: "native", label: "Native Swift / Xcode", d: "Apple's own tools. Needs a large Xcode download." },
+  ])}` : ""}
+  <p class="q">Do you have your own domain (like yourname.com)?</p>
+  ${radios("domain.situation", [
+    { v: "none", label: "No, and I don't need one now", d: "Projects get free addresses like myapp.yourname.workers.dev." },
+    { v: "buy", label: "No, but I'd like to buy one", d: "About $10–15/year through Cloudflare." },
+    { v: "cloudflare", label: "Yes, and it's already on Cloudflare" },
+    { v: "elsewhere-empty", label: "Yes, bought elsewhere, nothing on it yet", d: "e.g. GoDaddy, Namecheap, Squarespace — no live website or email." },
+    { v: "elsewhere-live", label: "Yes, and it has a live website or email", d: "e.g. a Squarespace site or you@yourdomain.com email." },
+  ])}
+  ${d.situation && !["none", "buy"].includes(d.situation) ? `
+    ${field("domain.name", "Your domain", { ph: "yourname.com" })}
+    <label class="field"><span>Where did you buy it?</span><select data-path="domain.registrar" data-rerender>
+      ${["", "GoDaddy", "Squarespace", "Namecheap", "Porkbun", "Cloudflare", "Other"].map((r) => `<option value="${r}" ${(d.registrar || "") === r ? "selected" : ""}>${r || "Choose…"}</option>`).join("")}
+    </select></label>` : ""}
+  ${live ? `<p class="q">Your website/email lives on that domain. How careful should we be?</p>
+    ${radios("domain.dnsPlan", [
+      { v: "keep", label: "Don't touch it (recommended)", d: "Your site and email stay exactly as they are. New projects get free web addresses you can link to from your site." },
+      { v: "cloudflare", label: "Move the domain's DNS to Cloudflare, carefully", d: "Lets projects live at project.yourdomain.com. We'll copy and double-check every email record first. About 30 minutes plus waiting." },
+    ])}` : ""}
+  <p class="q">When Claude finishes a change to your code…</p>
+  ${radios("plans.merge", [
+    { v: "auto", label: "Just add it once it works", d: "Fastest. You can always undo." },
+    { v: "review", label: "Show me first and wait for my OK" },
+  ], false)}
+  <p class="q">Do you use any of these too? (optional)</p>
+  ${checks("plans.tools", [
+    { v: "claude-app", label: "The Claude app (chat)" }, { v: "cursor", label: "Cursor" },
+    { v: "codex", label: "OpenAI Codex" }, { v: "gemini", label: "Gemini CLI" },
+  ])}
+  <h3>Your estimated costs</h3>
+  <table class="cost">${cost.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>`;
+};
+
+R.early = () => `
+  <h2>Start Apple's sign-up now</h2>
+  <p class="lede">Apple takes up to 2 days to approve new developers, so let's start it first and do the other steps while you wait.</p>
+  ${callout("money", "Cost", "$99 per year, paid to Apple. This is the only way to put apps on iPhones outside your own.")}
+  ${steps([
+    `Check your Apple Account first: open ${link("https://account.apple.com", "account.apple.com")} → <b>Sign-In and Security</b>. Two-factor authentication must be <b>on</b>, and your first and last name must be your <b>legal name</b> (it's shown as the seller on the App Store; nicknames delay approval).`,
+    `Easiest way to enroll: on your iPhone, install the <b>Apple Developer</b> app from the App Store → open it → <b>Account</b> → <b>Enroll Now</b>. Or on the web: ${link("https://developer.apple.com/programs/enroll/", "developer.apple.com/programs/enroll")} → <b>Start your enrollment</b>.`,
+    "Choose <b>Individual / Sole Proprietor</b> (unless you have a registered company — then ask Claude first, it needs extra paperwork) and pay the $99.",
+    "Apple emails you <b>“Welcome to the Apple Developer Program”</b> when approved. Then come back to the <b>iPhone apps</b> step.",
+  ])}
+  ${tick("apple-enroll-started", "<b>I've started enrollment</b> (or I'm already a member)")}`;
+
+R.mac = () => {
+  const p = S().plans || {};
+  const pk = ["gh"]; if (p.data === "railway") pk.push("railway");
+  let cmd = `brew install ${pk.join(" ")}`;
+  if (p.ios === "now" && p.iosPath !== "native") cmd += " && npm install -g eas-cli";
+  const r = checkCache.prereqs, noBrew = r && r.items.some((i) => /Homebrew not found/.test(i.text));
+  return `
+  <h2>Tools on your Mac</h2>
+  <p class="lede">A few free helper programs let Claude talk to GitHub, Cloudflare and the others for you.</p>
+  ${checkBox("prereqs", "What's installed now")}
+  ${noBrew ? `<h3>Install Homebrew first</h3>
+    <p>Homebrew is like an app store for developer tools. ${link("https://brew.sh", "brew.sh")} is the official site.</p>
+    ${steps([
+      "Open a new Terminal window and paste this:" + code('/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'),
+      "When it asks for your <b>password</b>, type your Mac login password (nothing shows) and press Enter.",
+      "When it says <b>Press RETURN/ENTER to continue</b>, press <b>Enter</b>. It then works for several minutes.",
+      "At the end it prints <b>Next steps</b> with lines starting <code>echo</code> and <code>eval</code>. Copy those lines (drag over them, ⌘C), paste them back into Terminal, press Enter.",
+      "Close that Terminal window, open a new one, and click <b>Check again</b> above.",
+    ])}` : ""}
+  <h3>Install the helpers</h3>
+  <p>In a new Terminal window, paste:</p>${code(cmd)}
+  ${terminalHelp()}
+  <p class="hint">If a pop-up asks to install “command line developer tools”, click <b>Install</b> and wait for it to finish.</p>`;
+};
+
+R.github = () => {
+  const had = get("github.hadAccount");
+  return `
+  <h2>GitHub</h2>
+  <p class="lede">GitHub is where your project's code is stored. Claude creates projects there, proposes changes, and adds them.</p>
+  <p class="q">Do you already have a GitHub account?</p>
+  ${radios("github.hadAccount", [{ v: "yes", label: "Yes" }, { v: "no", label: "No" }])}
+  ${had === "no" ? steps([
+    `Go to ${link("https://github.com/signup", "github.com/signup")} and sign up with your personal email.`,
+    "Pick a username you're happy to show in links (it appears in project addresses).",
+    "Verify your email from the message GitHub sends.",
+    `When GitHub asks you to turn on two-factor authentication, choose <b>passkey</b> (uses Touch ID — easiest). Save the <b>recovery codes</b> it shows in your Notes app or password manager.`,
+  ]) : had === "yes" ? `<p>Sign in at ${link("https://github.com/login", "github.com")} to make sure you remember your password. If it's an old account with an old email, that's fine.</p>` : ""}
+  ${had ? `<h3>Connect this Mac to GitHub</h3>
+  ${steps([
+    "Open a new Terminal window and paste:" + code("gh auth login --hostname github.com --git-protocol https --web"),
+    "If asked <i>“Authenticate Git with your GitHub credentials?”</i> type <b>Y</b> and Enter.",
+    "It shows a code like <b>ABCD-1234</b>. Press Enter, sign in on the page that opens, type the code, click <b>Authorize</b>.",
+    "When Terminal says <b>Logged in as …</b>, come back here.",
+  ])}
+  ${terminalHelp()}
+  ${checkBox("github")}
+  <h3>Your name on your work</h3>
+  <p>Every change is labelled with a name and email. We suggest GitHub's private email so your real address isn't public.</p>
+  <div class="row"><button type="button" class="btn ghost" data-gitid>Look up my current settings</button></div><div id="gitid"></div>` : ""}`;
+};
+
+R.cloudflare = () => `
+  <h2>Cloudflare</h2>
+  <p class="lede">Cloudflare puts your websites on the internet, for free, and is the best place to manage a domain name.</p>
+  ${steps([
+    `Go to ${link("https://dash.cloudflare.com/sign-up", "dash.cloudflare.com/sign-up")}, sign up with your email, and verify it. Close or skip any “what do you want to do” questions.`,
+    "Stay on the <b>Free</b> plan. If a page asks for a card, stop.",
+    "Connect this Mac: in a new Terminal window paste" + code("npx wrangler login") + "If it asks <i>“Ok to proceed?”</i> type <b>y</b>. A browser tab opens — click <b>Allow</b>, then come back.",
+  ])}
+  <details><summary>The browser page never finished?</summary>Press Control+C in Terminal, then use this instead — it shows a code to type at a link:${code("npx wrangler login --device")}</details>
+  ${terminalHelp()}
+  ${checkBox("cloudflare")}`;
+
+const REG = {
+  GoDaddy: { ns: "Sign in at godaddy.com → your name (top right) → <b>My Products</b> → <b>Domains</b> → click the domain → <b>DNS</b> → <b>Nameservers</b> tab → <b>Change Nameservers</b> → <b>I'll use my own nameservers</b> → paste the two Cloudflare nameservers → <b>Save</b>, then confirm.", dnssec: "On the same DNS page, look for <b>DNSSEC</b>. If it's on, turn it off and wait a few hours before changing nameservers.", park: "In Cloudflare's list of imported records, delete GoDaddy's <b>parking</b> records (an <b>A</b> record for your domain pointing to a GoDaddy address, and a <b>CNAME</b> for www pointing to your domain)." },
+  Squarespace: { ns: "Go to account.squarespace.com/domains → click the domain → <b>DNS</b> → <b>Domain Nameservers</b> → <b>Use Custom Nameservers</b> → enter both Cloudflare nameservers → <b>Save</b>.", dnssec: "On the domain's page, check <b>DNSSEC</b>. If it's on, turn it off first and wait a few hours." },
+  Namecheap: { ns: "Domain List → <b>Manage</b> next to the domain → <b>Nameservers</b> → <b>Custom DNS</b> → enter both → click the green check.", dnssec: "Advanced DNS tab → <b>DNSSEC</b> → switch off if on." },
+  Porkbun: { ns: "Domain Management → the domain → <b>Details</b> → <b>Authoritative Nameservers</b> → Edit → replace with the two Cloudflare ones → Submit.", dnssec: "Same panel → <b>DNSSEC</b> → remove any records listed." },
+  Other: { ns: "On the domain's page, look for <b>Nameservers</b> or <b>DNS settings</b> → choose <b>custom</b> nameservers → enter both Cloudflare ones → save.", dnssec: "Look for <b>DNSSEC</b> on the same pages; if it's on, turn it off first." },
+};
+
+R.domain = () => {
+  const d = S().domain || {}, reg = REG[d.registrar] || REG.Other;
+  const shot = "Menus change. If yours looks different, take a screenshot (⌘⇧4) and show it to Claude.";
+  const addToCF = steps([
+    `In Cloudflare: ${link("https://dash.cloudflare.com", "dash.cloudflare.com")} → <b>Add a domain</b> (or <b>Add</b> → <b>Connect a domain</b>). Type <b>${esc(d.name || "your domain")}</b>, keep <b>Quick scan for DNS records</b>, continue, choose the <b>Free</b> plan.`,
+    "Cloudflare shows two <b>nameservers</b> like <i>ada.ns.cloudflare.com</i>. Copy them into the boxes below.",
+  ]);
+  const nsFields = `${field("domain.ns1", "Cloudflare nameserver 1", { ph: "ada.ns.cloudflare.com" })}${field("domain.ns2", "Cloudflare nameserver 2", { ph: "bob.ns.cloudflare.com" })}`;
+  const switchNS = steps([
+    `<b>Turn off DNSSEC first.</b> ${reg.dnssec} If it stays on, your domain stops working after the switch.`,
+    `<b>Change the nameservers</b> at ${esc(d.registrar || "your registrar")}: ${reg.ns}<br><span class="hint">${shot}</span>`,
+    "Back in Cloudflare, click <b>Check nameservers now</b>. It can take a few minutes to a few hours. Cloudflare emails you when your domain is active.",
+  ]);
+  const tokenBlock = `<h3>Let Claude add web addresses for you</h3>
+    ${steps([
+      `Go to ${link("https://dash.cloudflare.com/profile/api-tokens", "Cloudflare → API Tokens")} → <b>Create Token</b>.`,
+      "Next to <b>Edit zone DNS</b>, click <b>Use template</b>.",
+      `Under <b>Zone Resources</b>, keep “Include → Specific zone” and pick <b>${esc(d.name || "your domain")}</b>. (If it's not in the list, the domain isn't active on Cloudflare yet — come back later.)`,
+      "Click <b>Continue to summary</b> → <b>Create Token</b> → <b>Copy</b>, and paste it below.",
+    ])}
+    ${secret("CLOUDFLARE_DNS_API_TOKEN", "Cloudflare DNS token")}
+    ${field("domain.zoneId", "Zone ID (optional)", { ph: "32 letters and numbers", hint: "Cloudflare → your domain → Overview → right-hand column → <b>Zone ID</b> → Copy." })}`;
+  const common = `${field("domain.protect", "Anything on this domain Claude must never touch? (optional)", { ph: "e.g. my Squarespace site at www, my Google email" })}`;
+
+  let body = "";
+  if (d.situation === "buy") {
+    body = `${callout("money", "Cost", "Usually $10–15/year for a .com. Cloudflare charges what it costs them, with no markup. Turn on auto-renew so you don't lose it.")}
+    ${steps([
+      `In ${link("https://dash.cloudflare.com", "Cloudflare")}, go to <b>Domain Registration</b> → <b>Register Domains</b> (left side).`,
+      "Search for a name, check the yearly price, and buy it.",
+    ])}${field("domain.name", "The domain you bought", { ph: "yourname.com" })}
+    ${d.name ? tokenBlock : ""}`;
+  } else if (d.situation === "cloudflare") {
+    body = tokenBlock + common;
+  } else if (d.situation === "elsewhere-empty") {
+    body = `<h3>Move the domain's address book to Cloudflare</h3><p>Your domain stays registered where it is; only its DNS moves.</p>${addToCF}${nsFields}
+      ${d.registrar === "GoDaddy" ? callout("", "GoDaddy tip", REG.GoDaddy.park) : ""}${switchNS}${checkBox("domain", "Is the domain active on Cloudflare yet?")}${tokenBlock}`;
+  } else if (d.situation === "elsewhere-live" && d.dnsPlan !== "cloudflare") {
+    body = `${callout("", "Nothing to change", `Your website and email on <b>${esc(d.name || "your domain")}</b> stay exactly as they are. New projects get free addresses like <i>myapp.yourname.workers.dev</i>, which you can link to from your site. If a project ever needs to be at <i>something.${esc(d.name || "yourdomain")}</i>, Claude will give you one record to add at ${esc(d.registrar || "your registrar")}, step by step.`)}${common}`;
+  } else if (d.situation === "elsewhere-live") {
+    const snap = V.snapshot;
+    body = `${callout("warn", "Your email depends on this", "We'll copy your current records first, check Cloudflare has every one of them, and only then switch. Don't skip ahead.")}
+      <h3>1. Save a copy of your current records</h3>
+      <p>This only reads public information — it changes nothing.</p>
+      <div class="row"><button type="button" class="btn" data-snapshot>Take a snapshot of ${esc(d.name || "my domain")}</button></div>
+      <div id="snap">${snap ? snapTable(snap) : ""}</div>
+      <h3>2. Add the domain to Cloudflare</h3>${addToCF}${nsFields}
+      <h3>3. Check Cloudflare copied everything</h3>
+      <div class="row"><button type="button" class="btn" data-compare>Compare with Cloudflare</button></div><div id="cmp"></div>
+      <p class="hint">If anything shows <b>missing</b> or <b>different</b>: in Cloudflare → your domain → <b>DNS</b> → <b>Records</b> → <b>Add record</b>, and copy the type and value from the snapshot exactly. For your existing website's records (the main domain and www), click the orange cloud so it turns grey (<b>DNS only</b>). Then compare again.</p>
+      <h3>4. Switch</h3>${switchNS}
+      ${tick("dns-email-test", "<b>After the switch:</b> I sent an email to my domain address from another account, and it arrived.")}
+      ${checkBox("domain", "Is the domain active on Cloudflare yet?")}${tokenBlock}${common}`;
+  }
+  return `<h2>Your domain</h2><p class="lede">So projects can live at addresses like <b>project.${esc(d.name || "yourdomain.com")}</b>.</p>${body}`;
+};
+
+function snapTable(snap) {
+  return `<table><tr><th>Record</th><th>Current value</th></tr>${snap.records.map((r) => `<tr><td>${esc(r.label)}<br><small>${esc(r.name)} ${esc(r.type)}</small></td><td>${r.values.length ? r.values.map(esc).join("<br>") : "<i>none</i>"}</td></tr>`).join("")}</table><p class="hint">Saved on ${esc(new Date(snap.taken).toLocaleString())}.</p>`;
+}
+
+R.railway = () => {
+  const rw = S().railway || {};
+  return `
+  <h2>Railway</h2>
+  <p class="lede">Railway runs the parts of an app that aren't just web pages: a server, a database, scheduled jobs.</p>
+  ${callout("money", "Cost — please read", "New accounts get a <b>30-day trial</b> with a small free credit. When the trial ends, your apps <b>stop</b> until you pick a plan: <b>Free</b> ($0, apps sleep when nobody is using them) or <b>Hobby</b> ($5/month, always on). Nothing is charged automatically. Check current prices at " + link("https://railway.com/pricing", "railway.com/pricing") + ".")}
+  ${steps([
+    `Go to ${link("https://railway.com", "railway.com")} → <b>Sign in</b> → <b>Continue with GitHub</b>, and approve. Accept the terms.`,
+    "If you see a <b>Limited Trial</b> banner, follow its link to verify your account.",
+    "Connect this Mac: in a new Terminal window paste" + code("railway login") + "Press Enter to open the browser, click <b>Authorize</b>, come back.",
+  ])}
+  <details><summary>The browser page never finished?</summary>${code("railway login --browserless")}It shows a code and a link to type it at.</details>
+  ${terminalHelp()}
+  ${checkBox("railway")}
+  <p class="q">Which plan are you on?</p>
+  ${radios("railway.plan", [{ v: "Trial", label: "Trial (first 30 days)" }, { v: "Free", label: "Free" }, { v: "Hobby", label: "Hobby ($5/month)" }], false)}
+  ${rw.trialStarted ? `<p>Trial started <b>${esc(rw.trialStarted)}</b>. <button type="button" class="btn ghost" data-ics>Add a reminder to my calendar</button></p>` : ""}`;
+};
+
+R.apple = () => {
+  const s = S(), p = s.plans || {}, ap = s.apple || {}, expo = p.iosPath !== "native";
+  return `
+  <h2>iPhone apps</h2>
+  <p class="lede">App Store Connect is Apple's site for putting apps on iPhones — first to testers (TestFlight), then on the App Store.</p>
+  ${tick("apple-welcome", "<b>I got Apple's “Welcome to the Apple Developer Program” email.</b> (Not yet? Skip this step for now — everything else is saved.)")}
+  <h3>1. Your Team ID</h3>
+  <p>Go to ${link("https://developer.apple.com/account", "developer.apple.com/account")} → scroll to <b>Membership details</b> → copy the <b>Team ID</b> (10 characters).</p>
+  <div class="row"><input type="text" id="teamId" value="${esc(ap.teamId || "")}" placeholder="A1B2C3D4E5" autocomplete="off">
+    <select id="teamType"><option value="INDIVIDUAL" ${ap.teamType !== "COMPANY_OR_ORGANIZATION" ? "selected" : ""}>Individual</option><option value="COMPANY_OR_ORGANIZATION" ${ap.teamType === "COMPANY_OR_ORGANIZATION" ? "selected" : ""}>Organization</option></select>
+    <button type="button" class="btn" data-team>Save</button></div><span id="teammsg" class="hint"></span>
+  <h3>2. A key that lets Claude upload builds</h3>
+  ${steps([
+    `Open ${link("https://appstoreconnect.apple.com/access/integrations/api", "App Store Connect → Users and Access → Integrations → App Store Connect API")}.`,
+    "Make sure <b>Team Keys</b> is selected. If you see <b>Request Access</b>, click it and accept (one time only).",
+    "Click <b>Generate API Key</b> (or <b>+</b>). Name: <b>Claude Code</b>. Access: <b>App Manager</b>. Click <b>Generate</b>.",
+    "Click <b>Download</b> next to the new key. <b>Apple only lets you download it once.</b> It saves a file like <i>AuthKey_ABC123XYZ9.p8</i> to Downloads.",
+    "Above the table, find the <b>Issuer ID</b> and click <b>Copy</b>.",
+  ])}
+  <label class="field"><span>Issuer ID ${V.secrets.ASC_ISSUER_ID ? '<span class="saved">✓ saved</span>' : ""}</span><div class="row"><input type="text" id="issuer" placeholder="57246542-96fe-1a63-e053-0824d011072a" autocomplete="off" spellcheck="false"><button type="button" class="btn" data-issuer>Save</button></div><span id="issuermsg" class="hint"></span></label>
+  <label class="field"><span>The key file you downloaded ${ap.keyId ? `<span class="saved">✓ saved (key ${esc(ap.keyId)})</span>` : ""}</span>
+    <input type="file" id="p8" accept=".p8"><small>Click, go to <b>Downloads</b>, pick the <i>AuthKey_….p8</i> file. It's moved into a private folder on this Mac.</small><span id="p8msg" class="hint"></span></label>
+  ${checkBox("apple", "Check the key works")}
+  ${expo ? `<h3>3. Expo (builds your iPhone app online)</h3>
+    ${steps([
+      `Go to ${link("https://expo.dev/signup", "expo.dev/signup")} — <b>Sign in with GitHub</b> is fine.`,
+      "Connect this Mac: in a new Terminal window paste" + code("eas login --browser") + "A browser tab opens; approve, then come back.",
+    ])}${checkBox("expo")}
+    ${callout("", "Good to know", "The <b>first</b> time Claude builds an iPhone app, it will ask you to run one command in Terminal yourself — Apple needs your Apple ID and a 2FA code once to create the app's certificates. After that, Claude can build and send to TestFlight on its own.")}`
+  : `<h3>3. Xcode</h3>${steps([
+      "Install <b>Xcode</b> from the Mac App Store (a large download — about an hour).",
+      "Open it once and accept the license. Then <b>Xcode → Settings → Accounts → +</b> → <b>Apple ID</b> → sign in.",
+    ])}${checkBox("xcode")}`}`;
+};
+
+R.finish = () => `
+  <h2>Save it so Claude remembers</h2>
+  <p class="lede">This writes a short summary of your accounts and preferences into Claude's memory on this Mac, so every new project starts ready to go. Your passwords and keys are <b>not</b> included — only where they're kept.</p>
+  ${checkBox("all", "Final check of everything")}
+  ${field("projectsDir", "Where should new projects go?", { def: "~/Projects", hint: "A folder in your home folder. When you start Claude for a new project, open it here." })}
+  <h3>Fewer “allow this?” questions (optional)</h3>
+  <p>Claude asks permission before running commands. You can let it run the read-only “is everything still connected?” checks without asking. It can't change anything with these.</p>
+  <button type="button" class="btn ghost" data-perms ${statusOf("permissions") === "done" ? "disabled" : ""}>${statusOf("permissions") === "done" ? "✓ Done" : "Allow the read-only checks"}</button>
+  <h3>Save to memory</h3>
+  <button type="button" class="btn" data-finish>Save to Claude's memory</button><div id="finishmsg"></div>
+  <h3>What next</h3>
+  ${steps([
+    "Go back to Claude and say:" + code("Setup's done — do the test deploy."),
+    "Claude will create a tiny test page and put it online so you can open it on your phone.",
+    "After that, just describe what you want to build. Claude already knows your accounts.",
+  ])}
+  <p><button type="button" class="btn plain" data-close>Close this setup window</button></p>`;
+
+// ---------- render ----------
+function render() {
+  const list = stepList();
+  if (!list.find((s) => s.id === cur)) cur = list[0].id;
+  const i = list.findIndex((s) => s.id === cur), st = list[i];
+  const remaining = list.slice(i).filter((x) => statusOf(x.id) !== "done").reduce((a, x) => a + x.min, 0);
+  const main = document.getElementById("main");
+  main.innerHTML = `<div class="meta">Step ${i + 1} of ${list.length} · about ${st.min} min · ~${remaining} min left in total</div>` + R[cur]() + `
+    <div class="actions">
+      <div>${i > 0 ? `<button type="button" class="btn plain" data-goto="${list[i - 1].id}">← Back</button>` : ""}</div>
+      <div class="row">${st.svc ? `<button type="button" class="btn plain" data-skip>Skip for now</button>` : ""}
+      ${i < list.length - 1 ? `<button type="button" class="btn" data-next>${st.svc ? "Done — next" : "Next"} →</button>` : ""}</div>
+    </div>`;
+  main.scrollIntoView({ block: "start" });
+  window.scrollTo(0, 0);
+}
+
+function go(id) { cur = id; renderNav(); render(); }
+
+async function runCheck(service, btn) {
+  const target = document.getElementById(`check-${service}`);
+  if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+  try {
+    let res;
+    if (service === "all") {
+      const items = [];
+      for (const svc of [...V.services, "memory"]) { const r = await api("/api/check", { service: svc }); items.push(...r.items); }
+      res = { items, ok: items.every((i) => i.status !== "bad") };
+    } else res = await api("/api/check", { service });
+    checkCache[service] = res;
+    // Remember useful facts the checks reveal.
+    for (const it of res.items) {
+      let m;
+      if ((m = it.text.match(/^Cloudflare: logged in as (\S+)/))) save("cloudflare.email", m[1]);
+      if ((m = it.text.match(/^Railway: Logged in as .*?\(?([^\s()]+@[^\s()]+)\)?/i))) save("railway.email", m[1]);
+      if (/^Railway: /i.test(it.text) && it.status === "ok" && !get("railway.trialStarted")) save("railway.trialStarted", new Date().toISOString().slice(0, 10));
+      if ((m = it.text.match(/^Expo: logged in as (\S+)/))) save("expo.username", m[1]);
+      if ((m = it.text.match(/^GitHub: logged in as (\S+)/))) save("github.username", m[1]);
+    }
+    render();
+    toast(res.ok ? "Looks good" : "Something needs attention");
+  } catch (e) {
+    if (target) target.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    if (btn) { btn.disabled = false; btn.textContent = "Check again"; }
+  }
+}
+
+function icsDownload() {
+  const start = new Date(get("railway.trialStarted")); start.setDate(start.getDate() + 25);
+  const ymd = start.toISOString().slice(0, 10).replace(/-/g, "");
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//builder-setup//EN", "BEGIN:VEVENT", `UID:railway-${ymd}@builder-setup`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${ymd}`, "SUMMARY:Railway trial ends in 5 days — pick Free or Hobby", "DESCRIPTION:Go to railway.com → Workspace settings → Plans. Free = $0 (apps sleep when idle). Hobby = $5/month (always on). If you do nothing, apps stop when the trial ends.", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" })); a.download = "railway-trial-reminder.ics"; a.click();
+}
+
+// ---------- events ----------
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  const d = t.dataset;
+  try {
+    if (d.goto) { await flush(); return go(d.goto); }
+    if (d.copy !== undefined) { await navigator.clipboard.writeText(d.copy); t.textContent = "Copied"; setTimeout(() => (t.textContent = "Copy"), 1500); return; }
+    if (d.next !== undefined || d.skip !== undefined) {
+      save(`status.${cur}`, d.skip !== undefined ? "skipped" : "done"); await flush();
+      const list = stepList(), i = list.findIndex((s) => s.id === cur); return go(list[Math.min(i + 1, list.length - 1)].id);
+    }
+    if (d.check) return runCheck(d.check, t);
+    if (d.secret) {
+      const inp = document.getElementById(`sec-${d.secret}`), msg = document.getElementById(`secmsg-${d.secret}`);
+      t.disabled = true;
+      try { const r = await api("/api/secret", { name: d.secret, value: inp.value }); V.secrets = r.secrets; inp.value = ""; render(); toast("Saved securely"); }
+      catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; t.disabled = false; }
+      return;
+    }
+    if (d.gitid !== undefined) {
+      const box = document.getElementById("gitid");
+      const r = await api("/api/git-identity", {});
+      if (!r.proposed) { box.innerHTML = `<p class="err">${esc(r.note)}</p>`; return; }
+      const same = r.current.email === r.proposed.email;
+      box.innerHTML = `<table><tr><th></th><th>Name</th><th>Email</th></tr><tr><td>Now</td><td>${esc(r.current.name || "—")}</td><td>${esc(r.current.email || "—")}</td></tr><tr><td>Suggested</td><td>${esc(r.proposed.name)}</td><td>${esc(r.proposed.email)}</td></tr></table>` +
+        (same ? `<p class="saved">✓ Already set.</p>` : `<div class="row"><button type="button" class="btn" data-gitapply>Use the suggested one</button>${r.current.email ? '<button type="button" class="btn plain" data-gitkeep>Keep mine</button>' : ""}</div>`);
+      return;
+    }
+    if (d.gitapply !== undefined) { await api("/api/git-identity", { apply: true }); document.getElementById("gitid").innerHTML = `<p class="saved">✓ Saved.</p>`; return; }
+    if (d.gitkeep !== undefined) { document.getElementById("gitid").innerHTML = `<p class="saved">✓ Keeping your current settings.</p>`; return; }
+    if (d.snapshot !== undefined) {
+      await flush(); t.disabled = true; t.textContent = "Reading records…";
+      const r = await api("/api/dns/snapshot", { domain: get("domain.name") || "" }); V.snapshot = r.snapshot;
+      document.getElementById("snap").innerHTML = snapTable(r.snapshot); t.disabled = false; t.textContent = "Take a new snapshot"; return;
+    }
+    if (d.compare !== undefined) {
+      await flush(); const box = document.getElementById("cmp"); t.disabled = true; t.textContent = "Comparing…";
+      try {
+        const r = await api("/api/dns/compare", { domain: get("domain.name") || "", ns: get("domain.ns1") || "" });
+        const label = { same: "same", none: "none", missing: "missing", different: "different", "proxied?": "OK if proxied" };
+        box.innerHTML = `<table><tr><th>Record</th><th>Now</th><th>Cloudflare</th><th></th></tr>${r.rows.map((x) => `<tr><td>${esc(x.label)}</td><td>${x.before.map(esc).join("<br>") || "—"}</td><td>${x.cloudflare.map(esc).join("<br>") || "—"}</td><td><span class="pill ${x.result.replace("?", "")}">${label[x.result]}</span></td></tr>`).join("")}</table>` +
+          (r.problems ? `<p class="err">${r.problems} record(s) need fixing in Cloudflare before you switch.</p>` : `<p class="saved">✓ Your email records match. Safe to continue.</p>`);
+      } catch (err) { box.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+      t.disabled = false; t.textContent = "Compare again"; return;
+    }
+    if (d.ics !== undefined) return icsDownload();
+    if (d.team !== undefined) {
+      const msg = document.getElementById("teammsg");
+      try { const r = await api("/api/apple-ids", { teamId: document.getElementById("teamId").value, teamType: document.getElementById("teamType").value }); V.state = r.state; V.secrets = r.secrets; msg.innerHTML = '<span class="saved">✓ Saved</span>'; }
+      catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+      return;
+    }
+    if (d.issuer !== undefined) {
+      const msg = document.getElementById("issuermsg");
+      try { const r = await api("/api/apple-ids", { issuerId: document.getElementById("issuer").value }); V.secrets = r.secrets; render(); toast("Issuer ID saved"); }
+      catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+      return;
+    }
+    if (d.perms !== undefined) { await api("/api/permissions", {}); setLocal("status.permissions", "done"); render(); toast("Done"); return; }
+    if (d.finish !== undefined) {
+      await flush(); t.disabled = true; t.textContent = "Saving…";
+      const box = document.getElementById("finishmsg");
+      try { const r = await api("/api/finish", {}); setLocal("status.memory", "done"); box.innerHTML = `<p class="saved">✓ Saved. Claude will read this in every new session.</p><pre class="hint">${esc(r.output)}</pre>`; save("status.finish", "done"); renderNav(); }
+      catch (err) { box.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+      t.disabled = false; t.textContent = "Save again"; return;
+    }
+    if (d.close !== undefined) { await flush(); await api("/api/shutdown", {}); document.body.innerHTML = "<main style='padding:3em;font:20px system-ui'>All done — you can close this tab.</main>"; return; }
+  } catch (err) { toast(err.message); }
+});
+
+document.addEventListener("change", async (e) => {
+  const el = e.target;
+  if (el.dataset.path && (el.type === "radio" || el.tagName === "SELECT")) return save(el.dataset.path, el.value, el.dataset.rerender !== undefined || el.type === "radio");
+  if (el.dataset.array) {
+    const arr = new Set(get(el.dataset.array) || []); el.checked ? arr.add(el.value) : arr.delete(el.value);
+    el.closest(".choice").classList.toggle("on", el.checked); return save(el.dataset.array, [...arr]);
+  }
+  if (el.dataset.tick) { el.closest(".choice").classList.toggle("on", el.checked); return save(`status.ticks.${el.dataset.tick}`, el.checked); }
+  if (el.id === "p8" && el.files[0]) {
+    const f = el.files[0], msg = document.getElementById("p8msg");
+    try { const r = await api("/api/asc-key", { filename: f.name, content: await f.text() }); V.secrets = r.secrets; setLocal("apple.keyId", r.keyId); render(); toast("Key saved"); }
+    catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  }
+});
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.dataset.path && el.type === "text") save(el.dataset.path, el.value.trim());
+});
+
+(async () => {
+  if (!TOKEN) { document.getElementById("main").innerHTML = "<p>Open the link printed in Terminal to use this window.</p>"; return; }
+  try {
+    V = await api("/api/state");
+    const s = V.state;
+    if (!s.level) setLocal("level", "new");
+    if (!s.plans) setLocal("plans", { data: "cloudflare", ios: "later", iosPath: "expo", merge: "auto", tools: [] });
+    if (!s.projectsDir) setLocal("projectsDir", "~/Projects");
+    pending = { level: get("level"), plans: get("plans"), projectsDir: get("projectsDir") }; await flush();
+    // Resume where they left off.
+    const first = stepList().find((st) => !statusOf(st.id));
+    cur = first ? first.id : "finish";
+    renderNav(); render();
+  } catch (e) { document.getElementById("main").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+})();
+</script>
+</body>
+</html>

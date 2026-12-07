@@ -1,0 +1,26 @@
+{
+  "name": "shipkit",
+  "productName": "ShipKit",
+  "version": "0.0.1",
+  "description": "Gets a Mac ready for Claude Code to build, ship and share web and iPhone apps.",
+  "license": "MIT",
+  "author": "ashishnag124",
+  "homepage": "https://github.com/ashishnag124/shipkit",
+  "repository": { "type": "git", "url": "git+https://github.com/ashishnag124/shipkit.git" },
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "dev": "electron .",
+    "lint": "eslint .",
+    "test": "node --test",
+    "dist": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --publish never"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
+  }
+}
