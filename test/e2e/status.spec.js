@@ -29,6 +29,9 @@ test.describe('fail-logins', () => {
     const box = body.locator('.sk-callout', { hasText: 'GitHub didn\'t connect' });
     await expect(box).toBeVisible();
     await expect(box).toContainText('Click Connect GitHub again'); // plain words, says what to do
+    await expect(box).toContainText('This can happen when');
+    await expect(box).toContainText('Nothing on your Mac, your website or your email was changed.');
+    await expect(box).not.toContainText('Still not working?'); // only from the second failure
     await expect(box).not.toContainText('error:');
     await expect(box).not.toContainText('fail-logins');
     // The raw output is only in a collapsed "Details for a helper".
@@ -44,7 +47,8 @@ test.describe('fail-logins', () => {
     await expect(dot(page, 'GitHub')).not.toHaveText('✓');
 
     await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
-    await expect(box).toBeVisible({ timeout: 10_000 });
+    await expect(box).toContainText('Still not working? Click Finish this later, then Help → Copy diagnostics', { timeout: 10_000 });
+    await expect(body.locator('.sk-callout-attention')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Connect GitHub', exact: true })).toHaveCount(1);
     await expect(continueBtn(page)).toHaveCount(0);
     await expect(dot(page, 'GitHub')).not.toHaveText('✓');
@@ -70,6 +74,7 @@ test.describe('fail-logins', () => {
 
       await laterLink(page).click();
       await expect(heading(page)).not.toHaveText(site);
+      await expect(page.locator('#banner .later-saved')).toContainText('Saved for later — it’s marked with an amber dot, and ShipKit will bring you back to it.');
       await expect(dot(page, site)).toHaveClass(/pending/);
       await expect(dot(page, site)).not.toHaveText('✓');
       await expect(navItem(page, site)).toContainText('(not finished yet)');
@@ -96,6 +101,9 @@ test.describe('fail-logins', () => {
     await expect(page.getByRole('button', { name: 'Close ShipKit' })).toHaveCount(0);
     await expect(notYet.locator('li', { hasText: 'GitHub' }).getByRole('button', { name: 'Fix this' })).toHaveClass(/sk-btn-primary/);
     await expect(page.locator('#step-body .sk-btn-primary')).toHaveCount(1);
+    // Something isn't working: no ✓ for Save & finish, and a quiet way to ask for help.
+    await expect(dot(page, 'Save & finish')).not.toHaveText('✓');
+    await expect(page.locator('#step-body .finish-help')).toContainText('Need a hand? Copy diagnostics');
 
     // Saved profile: GitHub and Cloudflare must not be described as connected.
     const md = server.readFile('.config/ai-builder/build-stack.md');
@@ -170,7 +178,12 @@ test('a later failing check takes the ✓ away: on the step (Check again) and at
   await expect(dot(page, 'GitHub')).not.toHaveText('✓');
   await expect(dot(page, 'Set up your Mac')).toHaveText('✓'); // its check still passes
   await expect(page.getByText(NEXT_PHRASE)).toHaveCount(0);
-  expect((await server.call('view.get')).state.status.cloudflare).not.toBe('done');
+  await expect(dot(page, 'Save & finish')).not.toHaveText('✓');
+  const status = (await server.call('view.get')).state.status;
+  // A later failing check is not the person's choice: 'recheck', never 'pending'.
+  expect(status.cloudflare).toBe('recheck');
+  expect(status.github).toBe('recheck');
+  await expect(navItem(page, 'Cloudflare')).toContainText('(needs checking again)');
 });
 
 test.describe('fresh-mac', () => {
@@ -193,6 +206,10 @@ test.describe('fresh-mac', () => {
     await expect(page.locator('.mac-row')).toHaveCount(5);
     await expect(page.locator('.mac-row button')).toHaveCount(0); // rows are status only
     await expect(page.getByText('Finishing touches')).toBeVisible();
+    // Nothing is installed yet, so "Finishing touches" can't be ready either.
+    const finishing = page.locator('.mac-row[data-row="shellenv"]');
+    await expect(finishing).not.toHaveClass(/is-ok/);
+    await expect(finishing).not.toContainText('— ready');
     await expect(page.getByText('Terminal settings')).toHaveCount(0);
     const install = page.getByRole('button', { name: 'Install everything', exact: true });
     await expect(install).toHaveCount(1);
@@ -254,4 +271,226 @@ test.describe('waiting-apple', () => {
       await expect(dot(page, done)).toHaveText('✓');
     }
   });
+});
+
+// ---------- added for the round-4 changes ----------
+
+// Runs a background job straight through the API and waits for it to finish.
+async function runJob(server, startName, args, key) {
+  await server.call(startName, args);
+  await expect.poll(async () => ((await server.call('job.get', { key })) || {}).state, { timeout: 30_000 }).toBe('done');
+}
+const loginViaApi = (server, service) => runJob(server, 'login.start', { service }, `login-${service}`);
+
+// Raj's domain, bought at GoDaddy with nothing on it yet.
+const RAJ_DOMAIN = { situation: 'elsewhere-empty', name: 'rajeats.com', registrar: 'GoDaddy' };
+const GODADDY_NS = { nameservers: ['ns07.domaincontrol.com', 'ns08.domaincontrol.com'], onCloudflare: false, registrarStill: true, registrar: 'GoDaddy' };
+const SWITCHING_NS = { nameservers: ['ns1.example-dns.net', 'ns2.example-dns.net'], onCloudflare: false, registrarStill: false, registrar: null };
+
+test.describe('fail-logins (round 4)', () => {
+  test.use({ scenario: 'fail-logins' });
+
+  test('Cloudflare: the code method appears only after a failure; the second failure says "Still not working?" in the one failure box', async ({ page, server }) => {
+    await seed(page, server, { done: ['mac', 'github'] });
+    await expectStep(page, 'Cloudflare');
+    const body = page.locator('#step-body');
+    await radio(page, 'Yes, I have one').click();
+    await expect(page.getByRole('button', { name: 'Connect Cloudflare', exact: true })).toBeVisible();
+    // Nothing tried yet: no code method on screen.
+    await expect(body.getByText(/code method|with a code/i)).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Connect Cloudflare', exact: true }).click();
+    const boxes = body.locator('.sk-callout-attention');
+    const box = boxes.filter({ hasText: 'Cloudflare didn\'t connect' });
+    await expect(box).toBeVisible({ timeout: 10_000 });
+    await expect(box).toContainText('This can happen when');
+    await expect(box).toContainText('Nothing on your Mac, your website or your email was changed.');
+    await expect(box).not.toContainText('Still not working?');
+    await expect(page.getByRole('button', { name: 'Try the code method instead' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Connect Cloudflare', exact: true }).click();
+    await expect(box).toContainText('Still not working? Click Finish this later, then Help → Copy diagnostics', { timeout: 10_000 });
+    await expect(boxes).toHaveCount(1); // never two stacked boxes (REVIEWS R4-3)
+    await expect(page.getByRole('button', { name: 'Try the code method instead' })).toHaveCount(1);
+    await expect(continueBtn(page)).toHaveCount(0);
+    await expect(dot(page, 'Cloudflare')).not.toHaveText('✓');
+  });
+
+  test('Raj: GoDaddy’s own nameservers still there → "still has its own nameservers", no waiting, and "Not working yet" at Save & finish', async ({ page, server }) => {
+    // A "waiting" remembered from an earlier visit must not survive the registrar's nameservers.
+    await seed(page, server, { name: 'Raj', level: 'comfortable', domain: { ...RAJ_DOMAIN, nsCheckedAt: '2026-12-01T10:00:00.000Z' }, done: ['mac'] });
+    await navItem(page, 'Your domain').click();
+    await expectStep(page, 'Your domain');
+    const body = page.locator('#step-body');
+    await page.getByRole('button', { name: 'Check if it\'s switched' }).click();
+    await expect(body.getByText('Not switched yet — GoDaddy still has its own nameservers.')).toBeVisible();
+    await expect(body.getByText(/Waiting for Cloudflare/)).toHaveCount(0);
+    await expect(page.locator('#time-left-side')).not.toContainText('Cloudflare');
+    const d = (await server.call('view.get')).state.domain;
+    expect(d.nsRegistrarStill).toBe(true);
+    expect(d.nsCheckedAt).toBeFalsy();
+
+    await navItem(page, 'Save & finish').click();
+    await page.getByRole('button', { name: 'Check everything and save' }).click();
+    const results = page.locator('#finish-results');
+    const notYet = results.locator('ul.notyet');
+    await expect(notYet).toBeVisible({ timeout: 15_000 });
+    await expect(notYet.locator('li', { hasText: 'Your domain' })).toBeVisible();
+    await expect(results.locator('ul.waiting')).toHaveCount(0);
+    await expect(results.getByRole('heading', { name: 'Waiting on someone else' })).toHaveCount(0);
+    await expect(results).not.toContainText('Waiting for Cloudflare');
+  });
+});
+
+test('a done step that later fails is "recheck", not "pending", and the welcome-back banner says it stopped working', async ({ page, server }) => {
+  await seed(page, server, { done: ['mac'] });
+  await expectStep(page, 'GitHub');
+  await connect(page, 'GitHub');
+  await next(page, 'Cloudflare');
+  expect((await server.call('view.get')).state.status.github).toBe('done');
+
+  await server.post('/api/mock', { scenario: 'fail-logins' }); // the GitHub login is gone
+  await navItem(page, 'GitHub').click();
+  await continueBtn(page).click();
+  await expect(page.locator('#step-result .result-fail')).toContainText('GitHub: not connected yet', { timeout: 10_000 });
+  expect((await server.call('view.get')).state.status.github).toBe('recheck');
+  await expect(navItem(page, 'GitHub')).toContainText('(needs checking again)');
+  await expect(navItem(page, 'GitHub')).not.toContainText('(not finished yet)');
+  await expect(dot(page, 'GitHub')).not.toHaveText('✓');
+
+  await page.reload();
+  await expect(page.locator('body.ready')).toHaveCount(1);
+  await expectStep(page, 'GitHub'); // the first step that isn't done
+  const banner = page.locator('#banner .welcome-back');
+  await expect(banner).toContainText('Welcome back, Linda — GitHub stopped working since last time. Let’s check it again.');
+  await expect(banner).not.toContainText('chose to finish');
+  await expect(banner).not.toContainText('later');
+});
+
+test.describe('waiting-apple (round 4)', () => {
+  test.use({ scenario: 'waiting-apple' });
+  const IPHONE = { data: 'none', ios: 'now', iosPath: 'expo' };
+
+  test('Save & finish gets its ✓ only when nothing is "Not working yet"; things only waiting don’t block it', async ({ page, server }) => {
+    await loginViaApi(server, 'github');
+    await loginViaApi(server, 'cloudflare');
+    await seed(page, server, { name: 'Raj', level: 'comfortable', plans: IPHONE, done: ['waits', 'mac', 'github', 'cloudflare'] });
+    await navItem(page, 'Save & finish').click();
+    await expectStep(page, 'Save & finish');
+    const results = page.locator('#finish-results');
+    const finishDot = dot(page, 'Save & finish');
+
+    // Expo isn't connected: something is not working, so no ✓.
+    await page.getByRole('button', { name: 'Check everything and save' }).click();
+    await expect(results.locator('ul.notyet li', { hasText: 'Expo' })).toBeVisible({ timeout: 15_000 });
+    await expect(results.locator('ul.waiting li', { hasText: 'App Store Connect key' })).toBeVisible();
+    await expect(finishDot).not.toHaveText('✓');
+    expect((await server.call('view.get')).state.status.finish).not.toBe('done');
+
+    // Now the only thing left is waiting on Apple: the ✓ comes.
+    await loginViaApi(server, 'expo');
+    await page.getByRole('button', { name: 'Check everything again and save' }).click();
+    await expect(results.locator('ul.notyet')).toHaveCount(0, { timeout: 15_000 });
+    await expect(results.locator('ul.waiting li', { hasText: 'App Store Connect key' })).toBeVisible();
+    await expect(finishDot).toHaveText('✓');
+    expect((await server.call('view.get')).state.status.finish).toBe('done');
+  });
+
+  test('iPhone: Apple says he isn’t on the team yet → amber box and the access question again, never "✓ You’re on the team"', async ({ page, server }) => {
+    await server.call('state.patch', { patch: { apple: { owner: 'other' } } });
+    await seed(page, server, { name: 'Raj', level: 'comfortable', plans: IPHONE, done: ['waits', 'mac', 'github', 'cloudflare'] });
+    await expectStep(page, 'iPhone apps');
+    await page.getByRole('button', { name: 'Connect Expo', exact: true }).click();
+    await expect(page.getByText('Expo and Xcode are ready.')).toBeVisible({ timeout: 10_000 });
+    await radio(page, 'Yes, I accepted their invitation').click();
+    const saveFor = (field) => page.locator('.sk-field', { has: field }).getByRole('button', { name: 'Save', exact: true });
+    const team = page.getByRole('textbox', { name: 'Team ID' });
+    await team.fill('A1B2C3D4E5');
+    await saveFor(team).click();
+    await expect(page.locator('.sk-done-line', { hasText: 'Team ID A1B2C3D4E5' })).toContainText('Saved ✓ — enrolled as an organization');
+    const issuer = page.getByRole('textbox', { name: 'Issuer ID' });
+    await issuer.fill('57246542-96fe-1a63-e053-0824d011072a');
+    await saveFor(issuer).click();
+    await expect(page.getByText(/^Issuer ID: Saved ✓/)).toBeVisible();
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Choose the key file…' }).click();
+    await (await chooser).setFiles({ name: 'AuthKey_MOCK123456.p8', mimeType: 'application/octet-stream', buffer: Buffer.from('-----BEGIN PRIVATE KEY-----\nMOCK\n-----END PRIVATE KEY-----\n') });
+
+    // The key check runs by itself and Apple answers "not on the team yet".
+    const box = page.locator('#step-body .sk-callout-attention', { hasText: 'Apple says you\'re not on the team yet' });
+    await expect(box).toBeVisible({ timeout: 10_000 });
+    await expect(box).toContainText('The owner hasn\'t added you to their Apple team yet');
+    const question = page.getByRole('group', { name: 'Has the owner added you to their Apple team as Admin?' });
+    await expect(question).toBeVisible();
+    await expect(radio(page, 'Yes, I accepted their invitation')).not.toBeChecked();
+    // The box comes first, then the question.
+    expect((await box.boundingBox()).y).toBeLessThan((await question.boundingBox()).y);
+    await expect(page.getByText('You\'re on the owner\'s Apple team.')).toHaveCount(0);
+    await expect(page.locator('#step-result .result-ok')).toHaveCount(0);
+    await expect(dot(page, 'iPhone apps')).not.toHaveText('✓');
+  });
+});
+
+test.describe('fresh-mac (round 4)', () => {
+  test.use({ scenario: 'fresh-mac' });
+
+  test('finish: when the Claude app is missing it says "Get the Claude app first"', async ({ page, server }) => {
+    await seed(page, server, { done: [] });
+    await runJob(server, 'mac.start', { action: 'all' }, 'mac-all');
+    await loginViaApi(server, 'github');
+    await loginViaApi(server, 'cloudflare');
+    await navItem(page, 'Save & finish').click();
+    await expectStep(page, 'Save & finish');
+    await page.getByRole('button', { name: 'Check everything and save' }).click();
+    const connected = page.locator('#finish-results ul.connected');
+    await expect(connected).toBeVisible({ timeout: 15_000 });
+    for (const name of ['Tools on your Mac', 'GitHub', 'Cloudflare']) await expect(connected).toContainText(name);
+    const getApp = page.locator('#step-body .sk-callout', { hasText: 'Get the Claude app first' });
+    await expect(getApp).toBeVisible();
+    await expect(getApp).toContainText('Claude Code needs a paid Claude plan');
+    await expect(page.locator('#step-body')).toContainText('Then open the Claude app and click Code.');
+  });
+});
+
+test('domain: the sidebar names Cloudflare as a wait only while the domain really waits on it, and then says under an hour', async ({ page, server }) => {
+  // The happy mock reports Cloudflare's nameservers at once; `held` stands in for the lookup.
+  let held = GODADDY_NS;
+  await page.route('**/api/call', async (route) => {
+    const body = route.request().postDataJSON();
+    if (held && body && body.name === 'domain.nameservers') return route.fulfill({ json: { result: held } });
+    return route.fallback();
+  });
+  await seed(page, server, { name: 'Raj', level: 'comfortable', domain: RAJ_DOMAIN, done: ['mac', 'github', 'cloudflare'] });
+  await expectStep(page, 'Your domain');
+  const wait = page.locator('#time-left-side .time-wait');
+  const check = page.getByRole('button', { name: 'Check if it\'s switched' });
+
+  // He hasn't changed anything yet: nothing to wait for.
+  await expect(page.locator('#time-left-side .time-main')).toHaveText(/of your time left/);
+  await expect(wait).toHaveCount(0);
+  // GoDaddy's own nameservers are still there: still nothing to wait for.
+  await check.click();
+  await expect(page.getByText('Not switched yet — GoDaddy still has its own nameservers.')).toBeVisible();
+  await expect(wait).toHaveCount(0);
+
+  // GoDaddy's are gone, Cloudflare isn't active yet: a real wait, and a short one.
+  held = SWITCHING_NS;
+  await check.click();
+  await expect(page.locator('#step-body').getByText(/Waiting for Cloudflare/)).toBeVisible();
+  await expect(wait).toHaveText('Plus waiting on Cloudflare, which is usually under an hour — you can finish everything else meanwhile.');
+  await expect(page.locator('#time-left .time-wait')).toHaveText(/usually under an hour/);
+
+  // Cloudflare is active and the domain's check passed: no longer a wait, even though the
+  // step isn't marked done and the earlier "waiting" is still remembered.
+  held = null;
+  await server.call('secret.set', { name: 'CLOUDFLARE_DNS_API_TOKEN', value: 'fake-e2e-dns-token-0000000000' });
+  await server.call('domain.zone');
+  expect((await server.call('check.run', { service: 'domain' })).ok).toBe(true);
+  const v = await server.call('view.get');
+  expect(v.state.domain.nsCheckedAt).toBeTruthy();
+  expect(v.state.status.domain).not.toBe('done');
+  await page.reload();
+  await expect(page.locator('body.ready')).toHaveCount(1);
+  await expect(page.locator('#time-left-side')).not.toContainText('Cloudflare');
+  await expect(wait).toHaveCount(0);
 });

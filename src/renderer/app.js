@@ -75,10 +75,14 @@ function waitText(v, ids) {
     if (isOwnerPath(owner)) { who.push('the owner', 'Apple'); weeks = true; } else who.push('Apple');
   }
   const moves = d.situation === 'elsewhere-empty' || (d.situation === 'elsewhere-live' && d.dnsPlan === 'cloudflare');
-  if (ids.includes('domain') && moves && status.domain !== 'done') who.push('Cloudflare');
+  // Only while it really waits: they pressed "Check if it's switched", the registrar's own
+  // nameservers were gone, and the domain isn't verified on Cloudflare yet.
+  const cfWaits = !!d.nsCheckedAt && d.nsRegistrarStill !== true && !(v.verified && v.verified.domain && v.verified.domain.ok);
+  if (ids.includes('domain') && moves && cfWaits && status.domain !== 'done') who.push('Cloudflare');
   if (!who.length) return '';
   const names = who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`;
-  return `plus waiting on ${names}, which can take ${weeks ? 'a couple of weeks' : 'days'} — you can finish everything else meanwhile`;
+  const how = weeks ? 'can take a couple of weeks' : who.length === 1 && who[0] === 'Cloudflare' ? 'is usually under an hour' : 'can take days';
+  return `plus waiting on ${names}, which ${how} — you can finish everything else meanwhile`;
 }
 
 // ---------- calls ----------

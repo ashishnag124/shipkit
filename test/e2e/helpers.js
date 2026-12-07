@@ -26,10 +26,17 @@ export async function expectStep(page, title) {
   await expect(heading(page)).toHaveText(title);
 }
 
-// The shell ran the step's real check by itself and it passed: "✓ <Title>: working" and a
+// The line the shell shows when a step's check passed: "✓ <Title> is done", "is connected"
+// for the account logins, and its own line for Mac setup.
+export function passLine(title) {
+  if (title === 'Set up your Mac') return '✓ Your Mac is set up';
+  return `✓ ${title} is ${['GitHub', 'Cloudflare', 'Railway'].includes(title) ? 'connected' : 'done'}`;
+}
+
+// The shell ran the step's real check by itself and it passed: the pass line and a
 // "Continue →" button. (A ✓ only ever comes from a passing check.)
 export async function expectPassed(page, title, { timeout = 15_000 } = {}) {
-  await expect(page.locator('#step-result .result-ok .result-title')).toHaveText(`✓ ${title}: working`, { timeout });
+  await expect(page.locator('#step-result .result-ok .result-title')).toHaveText(passLine(title), { timeout });
   await expect(continueBtn(page)).toHaveText('Continue →');
   await expect(navItem(page, title).locator('.nav-dot')).toHaveText('✓');
 }
@@ -71,17 +78,18 @@ export async function answerPlans(page, answers, { complete = true } = {}) {
 
 // GitHub / Cloudflare: "Yes, I have one" then the Connect button bound to the login job.
 // Before connecting there is no Continue button, only the quiet "Finish this later".
-// On success the shell checks by itself and the step shows "✓ <site>: working".
+// On success the login panel says so, then the shell checks by itself and the step shows
+// "✓ <site> is connected".
 export async function connect(page, site, { expectOk = true } = {}) {
   await expect(continueBtn(page)).toHaveCount(0);
   await expect(laterLink(page)).toHaveText('Finish this later');
   await radio(page, 'Yes, I have one').click();
   await page.getByRole('button', { name: `Connect ${site}`, exact: true }).click();
   if (expectOk) {
-    await expect(page.getByText(`${site} is connected`)).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#step-body .sk-job-done', { hasText: `${site} is connected` })).toBeVisible({ timeout: 10_000 });
     await expectPassed(page, site);
   } else {
-    await expect(page.getByText(`${site} didn't connect`)).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#step-body .sk-callout', { hasText: `${site} didn't connect` })).toBeVisible({ timeout: 10_000 });
   }
 }
 
