@@ -3,6 +3,11 @@ productName: ShipKit
 files:
   - src/**
   - package.json
+  - resources/scripts/**
+extraResources:
+  # Unpacked copy that gets installed to ~/.config/ai-builder/bin for Claude to run.
+  - from: resources/scripts
+    to: scripts
 mac:
   category: public.app-category.developer-tools
   target:
