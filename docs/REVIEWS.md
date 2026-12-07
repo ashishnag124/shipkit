@@ -17,8 +17,9 @@ Four simulated reviews were run by AI agents role-playing family members. Accoun
 | 1 | Chat-only skill v1 (tech-savvy personas) | 5/10 | 6/10 |
 | 2 | Skill v2 + local browser setup window (low-tech personas) | Usability 4 · Simplicity 6 · Overall 5 | Usability 5 · Simplicity 6 · Overall 5 |
 | 3 | ShipKit app UI in mock mode, first build (2026-12-06) | Usability 6 · Simplicity 6 · Overall 6 | Usability 5 · Simplicity 5 · Overall 5 |
+| 4 | ShipKit app UI in mock mode, after round 3 fixes (2026-12-06) | Usability 7 · Simplicity 7 · Overall 7 | Usability 7 · Simplicity 7 · Overall 7 |
 
-**Target: both personas ≥ 7/10 on Usability, Simplicity and Overall.** Neither would currently finish without calling for help.
+**Target: both personas ≥ 7/10 on Usability, Simplicity and Overall.** Reached in round 4, in mock mode only (every account, install and login spoofed). Real sign-up pages, real logins and real installers have not been reviewed.
 
 ## Round 2 findings (setup window) — open unless marked fixed in code
 
@@ -92,3 +93,22 @@ R3-13. **Domain:** "Waiting for Cloudflare" panel and "Press Finish this later b
 R3-14. Welcome: glossary fills the first screen; "I'm comfortable — I've used Terminal before" steers a skimmer into the noisier mode; name error far from the field. Time estimate jumps without explanation; cost table says Apple will ask *him* for a card. (major/minor)
 
 Keep (both): one question at a time with Change links; the huge code with "Copy code & open GitHub" and auto-detection; auto-applied git identity wording; "Don't touch it (Recommended)" and its confirmation; continuous GoDaddy steps; self-unlocking Mac checklist with live progress; amber dots and Finish this later; Connected / Not working yet split; narrow one-line step bar; resume into the deferred iPhone step; tokens shown only as "Saved ✓".
+
+## Round 4 findings (after round 3 fixes, mock mode, 2026-12-06) — open
+
+Both at 7/7/7. Linda finishes a clean run alone; Raj most likely finishes apart from the unavoidable wait on the owner and Apple. Where they would still call someone, and bugs found:
+
+Linda:
+R4-1. **GitHub two-factor** (major): if GitHub leads with an authenticator-app QR code she has no way forward; say what to choose instead, or to finish later and ask someone.
+R4-2. **Second login failure** (major): identical message; never says nothing on her Mac, website or email was changed, nor offers "Finish this later and send Copy diagnostics to a helper".
+R4-3. **Cloudflare** (major): "Option A: connect with a code instead" visible before she has tried anything (no Option B); two failures stack two identical amber boxes.
+R4-4. **Finish** (major): "Open the Claude app and click Code" without checking the app is installed or saying which plan is needed; the cost table says "Your current plan — nothing extra" though Claude Code needs a paid plan. Optional allow-rules section sits after "Close ShipKit".
+R4-5. Don't-touch domain button says "Check it & continue" (sounds like ShipKit will poke her domain). "Finish this later" moves on silently. "Set up your Mac: working" reads oddly for done. The "Waiting for you: click Install" box may linger during Apple's long download. The browser note appears only after the link is clicked. (minor)
+
+Raj:
+R4-6. **Stale "One more thing" box** stays after the question is answered on What you'll build and Start the long waits. (major)
+R4-7. **Domain false wait** (major): pressing "Check if it's switched" before touching GoDaddy says "Waiting for Cloudflare", so he waits for nothing. When the registrar's own nameservers are still there, say so and point at the GoDaddy steps. Step 6 packs seven actions into one paragraph.
+R4-8. **iPhone** (major): Team ID field saves only on blur/Enter, no button; when the Apple side isn't ready the screen shows "✓ You're on the owner's Apple team" above "the owner hasn't added you yet", with an empty amber box. D-U-N-S time and the owner message differ between the waits step and the iPhone step.
+R4-9. Time estimate ("1 hour 25 minutes of clicking") repeated on every screen and at odds with a multi-week wait. Owner steps shown twice on the waits step. GitHub sign-up then Connect is two browser trips. (minor)
+
+Bugs (both): "Save & finish" gets ✓ in the sidebar while services are failing; "Finishing touches" shows ready (and jargon) before anything is installed; empty-token error mentions "--clipboard"; final screen lists "Zone ID: not saved yet — get it in the Domain step" though that step no longer shows a Zone ID; resume banner says "you chose to finish GitHub later" when a later check failed it; a connected header can sit above "not connected" after a login expires; a details block collapses on re-render; step heading slightly cut off after Continue.
