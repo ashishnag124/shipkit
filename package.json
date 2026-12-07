@@ -1,7 +1,7 @@
 {
   "name": "shipkit",
   "productName": "ShipKit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Gets a Mac ready for Claude Code to build, ship and share web and iPhone apps.",
   "license": "MIT",
   "author": "ashishnag124",
