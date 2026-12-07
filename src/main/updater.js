@@ -15,7 +15,7 @@ async function loadAutoUpdater() {
   return updater.autoUpdater;
 }
 
-export async function initUpdater({ app, dialog, log = console, autoUpdater } = {}) {
+export async function initUpdater({ app, dialog, log = console, autoUpdater, isBusy = () => false } = {}) {
   if (!app.isPackaged) {
     log.info('updater: development build, not checking for updates');
     return null;
@@ -33,6 +33,8 @@ export async function initUpdater({ app, dialog, log = console, autoUpdater } = 
       if (prompted) return;
       prompted = true;
       log.info(`updater: version ${info?.version} downloaded`);
+      // Restarting would kill a running install or login; the update applies on the next quit instead.
+      if (isBusy()) return;
       try {
         const { response } = await dialog.showMessageBox({
           type: 'info',

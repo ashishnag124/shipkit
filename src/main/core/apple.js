@@ -49,6 +49,7 @@ export function storeKey(filename, content) {
 }
 
 export function setIds({ issuerId, teamId, teamType }) {
+  if (teamType !== undefined && !TEAM_TYPES.includes(teamType)) throw new PlainError('Choose whether you enrolled as an individual or as an organization.');
   const out = {};
   const expo = expoToo();
   if (issuerId !== undefined) {
@@ -61,7 +62,9 @@ export function setIds({ issuerId, teamId, teamType }) {
   if (teamId !== undefined) {
     const v = String(teamId).trim().toUpperCase();
     if (!TEAM_RE.test(v)) throw new PlainError('The Team ID is 10 letters and numbers, like A1B2C3D4E5.');
-    const type = teamType ?? 'INDIVIDUAL';
+    // Keep a saved team type when none is sent; INDIVIDUAL only if nothing valid is saved.
+    const saved = readState().apple?.teamType;
+    const type = teamType ?? (TEAM_TYPES.includes(saved) ? saved : 'INDIVIDUAL');
     patchState({ apple: { teamId: v, teamType: type } });
     if (expo) {
       setSecret('EXPO_APPLE_TEAM_ID', v);

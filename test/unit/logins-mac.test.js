@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { withTempHome } from './home.js';
 
 await withTempHome();
-const { loginJobSpec, loginEnv, gitIdentity } = await import('../../src/main/core/logins.js');
+const { loginJobSpec, loginEnv, gitIdentity, parseWranglerWhoami, parseRailwayWhoami, parseEasWhoami, accountWhoami } = await import('../../src/main/core/logins.js');
 const { macArgs, macJobSpec, parseMacItems } = await import('../../src/main/core/mac.js');
 
 const env = loginEnv({ env: { PATH: '/usr/bin:/bin', HOME: '/tmp/x', GH_TOKEN: 'secret', CLOUDFLARE_API_TOKEN: 'secret' } });
@@ -65,4 +65,49 @@ test('parseMacItems keeps state and detail', () => {
     uv: { state: 'missing', detail: '' },
     xcode: { state: 'not-selected', detail: 'installed; choose it' },
   });
+});
+
+test('wrangler whoami: email from the logged-in line or a lone table address, else null', () => {
+  assert.equal(parseWranglerWhoami('Getting User settings...\n👋 You are logged in with an OAuth Token, associated with the email linda@example.com.\n'), 'linda@example.com');
+  assert.equal(parseWranglerWhoami('\x1b[1mYou are logged in with an API Token.\x1b[0m\n┌──────────┬──────┐\n│ linda@example.com\'s Account │ abc123 │\n└──┘'), 'linda@example.com');
+  assert.equal(parseWranglerWhoami('You are logged in.\n│ a@example.com │\n│ b@example.com │'), null);
+  assert.equal(parseWranglerWhoami('You are not authenticated. Please run `wrangler login`.'), null);
+  assert.equal(parseWranglerWhoami('linda@example.com'), null); // no "logged in" phrase
+  assert.equal(parseWranglerWhoami(''), null);
+});
+
+test('railway whoami: JSON or "Logged in as" text, else null', () => {
+  assert.equal(parseRailwayWhoami('{"name":"Linda","email":"linda@example.com"}'), 'linda@example.com');
+  assert.equal(parseRailwayWhoami('{"user":{"email":"linda@example.com"}}'), 'linda@example.com');
+  assert.equal(parseRailwayWhoami('{"email":"not an email"}'), null);
+  assert.equal(parseRailwayWhoami('{"email":5}'), null);
+  assert.equal(parseRailwayWhoami('Logged in as Linda (linda@example.com) 👋'), 'linda@example.com');
+  assert.equal(parseRailwayWhoami('Unauthorized. Please login with `railway login`'), null);
+  assert.equal(parseRailwayWhoami('Not logged in as linda@example.com'), null);
+});
+
+test('eas whoami: the username line, else null', () => {
+  assert.equal(parseEasWhoami('linda\n'), 'linda');
+  assert.equal(parseEasWhoami('linda-builds\nlinda@example.com\n\nAccounts:\n• linda (Role: Owner)\n'), 'linda-builds');
+  assert.equal(parseEasWhoami('Logged in as linda_b'), 'linda_b');
+  assert.equal(parseEasWhoami('Not logged in'), null);
+  assert.equal(parseEasWhoami('Error: something went wrong here'), null);
+  assert.equal(parseEasWhoami(''), null);
+});
+
+test('accountWhoami: argument arrays, the given env and a short timeout; failures give null', async () => {
+  const calls = [];
+  const exec = (out, code = 0) => async (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { code, stdout: out }; };
+  assert.equal(await accountWhoami('railway', { env, exec: exec('{"email":"r@example.com"}') }), 'r@example.com');
+  assert.deepEqual([calls[0].cmd, ...calls[0].args], ['railway', 'whoami', '--json']);
+  assert.equal(calls[0].opts.env, env);
+  assert.equal(calls[0].opts.env.GH_TOKEN, undefined);
+  assert.ok(calls[0].opts.timeout <= 15_000);
+  assert.equal(await accountWhoami('expo', { env, exec: exec('linda\n') }), 'linda');
+  assert.deepEqual([calls[1].cmd, ...calls[1].args], ['eas', 'whoami']);
+  assert.equal(await accountWhoami('cloudflare', { env: { PATH: '/nonexistent' }, exec: exec('You are logged in, associated with the email c@example.com.') }), 'c@example.com');
+  assert.deepEqual([calls[2].cmd, ...calls[2].args], ['npx', '--yes', 'wrangler', 'whoami']);
+  assert.equal(await accountWhoami('expo', { env, exec: exec('linda', 1) }), null);
+  assert.equal(await accountWhoami('expo', { env, exec: async () => { throw new Error('spawn failed'); } }), null);
+  assert.equal(await accountWhoami('github', { env, exec: exec('x') }), null);
 });

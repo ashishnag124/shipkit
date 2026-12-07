@@ -250,7 +250,7 @@ test('domain and DNS lookups go through the mock and return the documented shape
   const { snapshot } = await api.call('dns.snapshot', { domain: 'example.com' });
   assert.equal(snapshot.records.length, 7);
   const cmp = await api.call('dns.compare', { domain: 'example.com', ns: 'ada.ns.cloudflare.com' });
-  assert.equal(cmp.problems, 0);
+  assert.equal(cmp.rows.length, 7);
   await assert.rejects(api.call('dns.compare', { domain: 'example.com', ns: 'ns1.evil.example' }), /Cloudflare nameservers/);
 });
 
@@ -270,4 +270,97 @@ test('git.identity in mock mode proposes the noreply address after GitHub login'
   const r = await api.call('git.identity', { apply: true });
   assert.equal(r.applied, true);
   assert.equal(r.current.email, '1234567+octo-test@users.noreply.github.com');
+});
+
+const waitJob = async (api, key) => {
+  let v;
+  for (let i = 0; i < 200 && (v = await api.call('job.get', { key })).state === 'running'; i++) await tick();
+  return v;
+};
+
+test('apple.setIds with only a Team ID keeps the saved team type', async () => {
+  const { api } = mockApi();
+  await api.call('apple.setIds', { teamId: 'A1B2C3D4E5', teamType: 'COMPANY_OR_ORGANIZATION' });
+  const r = await api.call('apple.setIds', { teamId: 'Z9Y8X7W6V5' });
+  assert.equal(r.state.apple.teamId, 'Z9Y8X7W6V5');
+  assert.equal(r.state.apple.teamType, 'COMPANY_OR_ORGANIZATION');
+});
+
+test('mock dns.compare: first compare needs fixing, the next one is clean', async () => {
+  const { api, mock } = mockApi();
+  await api.call('dns.snapshot', { domain: 'example.com' });
+  const first = await api.call('dns.compare', { domain: 'example.com', ns: 'ada.ns.cloudflare.com' });
+  const by = Object.fromEntries(first.rows.map((r) => [r.label, r.result]));
+  assert.equal(by['Google email signature (DKIM)'], 'missing');
+  assert.equal(by['Main site address (A)'], 'proxied?');
+  assert.equal(by['www (A)'], 'proxied?');
+  assert.equal(first.problems, 1);
+  const second = await api.call('dns.compare', { domain: 'example.com', ns: 'ada.ns.cloudflare.com' });
+  assert.equal(second.problems, 0);
+  assert.ok(second.rows.every((r) => r.result === 'same' || r.result === 'none'));
+  mock.setScenario('happy'); // a new session starts broken again
+  assert.equal((await api.call('dns.compare', { domain: 'example.com', ns: 'ada.ns.cloudflare.com' })).problems, 1);
+});
+
+test('mock dns.compare: fail-logins never matches', async () => {
+  const mock = createMock({ scenario: 'fail-logins', delayMs: 1 });
+  const api = createApi({ mock });
+  await api.call('dns.snapshot', { domain: 'example.com' });
+  for (let i = 0; i < 3; i++) {
+    const cmp = await api.call('dns.compare', { domain: 'example.com', ns: 'ada.ns.cloudflare.com' });
+    assert.equal(cmp.problems, 1);
+    assert.ok(cmp.rows.some((r) => r.result === 'proxied?'));
+  }
+});
+
+test('a successful login records who the person is logged in as', async () => {
+  const { api } = mockApi();
+  for (const service of ['cloudflare-device', 'railway', 'expo']) {
+    await api.call('login.start', { service });
+    assert.equal((await waitJob(api, `login-${service}`)).state, 'done');
+  }
+  const s = lib.readState();
+  assert.equal(s.cloudflare.email, 'linda@example.com');
+  assert.equal(s.railway.email, 'linda@example.com');
+  assert.equal(s.expo.username, 'linda');
+});
+
+test('a passing check records the account; a failing one records nothing', async () => {
+  const { mock } = mockApi();
+  let asked = 0;
+  mock.edges.whoami = async (svc) => { asked++; return svc === 'railway' ? 'rw2@example.com' : null; };
+  const api = createApi({ mock });
+  assert.equal((await api.call('check.run', { service: 'railway' })).ok, false);
+  assert.equal(asked, 0);
+  mock.world().loggedIn.add('railway');
+  assert.equal((await api.call('check.run', { service: 'railway' })).ok, true);
+  assert.equal(lib.readState().railway.email, 'rw2@example.com');
+});
+
+test('a whoami failure never fails the login, and fail-logins records nothing', async () => {
+  const before = lib.readState().expo?.username;
+  const mock = createMock({ scenario: 'happy', delayMs: 1 });
+  const warned = [];
+  mock.edges.whoami = async () => { throw new Error('whoami exploded'); };
+  const api = createApi({ mock, log: { info() {}, warn: (m) => warned.push(m), error() {} } });
+  await api.call('login.start', { service: 'expo' });
+  const v = await waitJob(api, 'login-expo');
+  assert.equal(v.state, 'done');
+  assert.doesNotMatch(v.tail, /follow-up/);
+  assert.equal(warned.length, 1);
+
+  const failing = createMock({ scenario: 'fail-logins', delayMs: 1 });
+  const api2 = createApi({ mock: failing });
+  await api2.call('login.start', { service: 'expo' });
+  assert.equal((await waitJob(api2, 'login-expo')).state, 'failed');
+  assert.equal(lib.readState().expo?.username, before);
+});
+
+test('hasRunningJobs is true only while a job runs', async () => {
+  const { api } = mockApi();
+  assert.equal(api.hasRunningJobs(), false);
+  await api.call('login.start', { service: 'github' });
+  assert.equal(api.hasRunningJobs(), true);
+  await waitJob(api, 'login-github');
+  assert.equal(api.hasRunningJobs(), false);
 });

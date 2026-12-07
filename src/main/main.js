@@ -121,7 +121,7 @@ if (!app.requestSingleInstanceLock()) {
     api = createAppApi();
     registerIpc({ ipcMain, api, indexPath, log });
     createWindow();
-    initUpdater({ app, dialog, log });
+    initUpdater({ app, dialog, log, isBusy: () => api.hasRunningJobs() });
     app.on('activate', () => {
       if (!win) createWindow();
     });

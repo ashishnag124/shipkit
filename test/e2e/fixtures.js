@@ -3,11 +3,11 @@
 // second, so this is cheaper than resetting shared state. The real home folder is never used.
 //
 //   test.use({ scenario: 'fail-logins' });
-//   test('…', async ({ page, server }) => { await server.open(page); … });
+//   test('…', async ({ page, server }) => { await page.goto(server.url); … });
 import { test as base, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,7 +49,6 @@ export async function startServer(scenario) {
       return r.body.result;
     },
     post,
-    setScenario: (scenario) => post('/api/mock', { scenario }),
     readFile: (rel) => readFileSync(join(home, rel), 'utf8'),
     stop: () => new Promise((resolve) => {
       if (child.exitCode !== null) return resolve();
@@ -68,4 +67,4 @@ export const test = base.extend({
   },
 });
 
-export { expect, tmpdir };
+export { expect };

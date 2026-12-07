@@ -23,6 +23,7 @@ function startWorld(scenario) {
     loggedIn: new Set(),
     git: { name: '', email: '' },
     opened: [],
+    dnsCompares: 0,
   };
 }
 
@@ -228,6 +229,12 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
     return { current: proposed, proposed, applied: true };
   }
 
+  // Who the person is logged in as, once logged in (see api.js recordAccount).
+  const ACCOUNTS = { cloudflare: 'linda@example.com', railway: 'linda@example.com', expo: 'linda' };
+  async function whoami(service) {
+    return world.loggedIn.has(service) ? ACCOUNTS[service] ?? null : null;
+  }
+
   async function whois() {
     return { raw: 'GoDaddy.com, LLC', registrar: 'GoDaddy' };
   }
@@ -254,16 +261,25 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
     return snap;
   }
 
+  // Stateful, like a person fixing things in Cloudflare between compares: the first
+  // compare in a session has the DKIM email record missing and the website A records
+  // proxied; every later compare matches. fail-logins never matches.
   async function dnsCompare(domain, ns) {
     if (!ns.endsWith('.ns.cloudflare.com')) throw new PlainError('Enter one of the two Cloudflare nameservers, e.g. ada.ns.cloudflare.com');
     const snap = readSnapshot(domain);
     if (!snap) throw new PlainError('Take a snapshot of your current records first.');
+    const broken = fails() || world.dnsCompares === 0;
+    world.dnsCompares++;
     const rows = snap.records.map((r) => {
-      const cloudflare = r.type === 'A' && r.values.length ? ['104.21.0.1'] : r.values;
-      const result = !r.values.length && !cloudflare.length ? 'none' : JSON.stringify(r.values) === JSON.stringify(cloudflare) ? 'same' : 'proxied?';
+      let cloudflare = r.values;
+      if (broken && r.type === 'A' && r.values.length) cloudflare = ['104.21.0.1'];
+      if (broken && r.name.startsWith('google._domainkey.')) cloudflare = [];
+      const result = !r.values.length && !cloudflare.length ? 'none'
+        : JSON.stringify(r.values) === JSON.stringify(cloudflare) ? 'same'
+          : !cloudflare.length ? 'missing' : 'proxied?';
       return { label: r.label, name: r.name, type: r.type, before: r.values, cloudflare, result };
     });
-    return { domain, ns, rows, problems: 0 };
+    return { domain, ns, rows, problems: rows.filter((r) => r.result === 'missing' || r.result === 'different').length };
   }
 
   const pickKey = async () => ({
@@ -283,6 +299,7 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
       runChecks,
       macStatus: async () => macStatus(),
       gitIdentity,
+      whoami,
       whois,
       nameservers,
       dnsSnapshot,

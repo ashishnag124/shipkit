@@ -14,7 +14,7 @@ import { redact } from './core/secrets.js';
 import { mergeAllowRules } from './core/claude.js';
 import { createJobs } from './core/jobs.js';
 import { MAC_ACTIONS, macJobSpec, realMacStatus } from './core/mac.js';
-import { LOGIN_SERVICES, gitIdentity, loginEnv, loginJobSpec } from './core/logins.js';
+import { ACCOUNT_FIELDS, LOGIN_SERVICES, accountService, accountWhoami, gitIdentity, loginEnv, loginJobSpec } from './core/logins.js';
 import { setIds, storeKey, TEAM_TYPES } from './core/apple.js';
 import { domainArg, onCloudflare, realNameservers, realWhois } from './core/domain.js';
 import { runFinish } from './core/finish.js';
@@ -90,6 +90,7 @@ function realEdges(deps) {
     runChecks: (opts) => runChecks({ ...opts, scriptsDir, shimDir, env }),
     macStatus: () => realMacStatus({ scriptsDir, shimDir, env }),
     gitIdentity: (apply) => gitIdentity(apply, { env: childEnvFor(), onLogin: (login) => patchState({ github: { username: login } }) }),
+    whoami: (service) => accountWhoami(service, { env: childEnvFor() }),
     whois: (d) => realWhois(d, { env: childEnvFor() }),
     nameservers: (d) => realNameservers(d, { env: childEnvFor() }),
     dnsSnapshot: (d) => plain(() => dnsSnapshot(d)),
@@ -148,11 +149,25 @@ export function createApi(deps = {}) {
     };
   };
 
+  // Record who the person is logged in as (cloudflare.email, railway.email, expo.username).
+  // Best effort: a failed or unreadable whoami records nothing and never fails the caller.
+  async function recordAccount(service) {
+    const field = ACCOUNT_FIELDS[service];
+    if (!field) return;
+    try {
+      const value = await edges.whoami(service);
+      if (value) patchState({ [service]: { [field]: value } });
+    } catch (e) {
+      log.warn(`whoami ${service} failed: ${redact(e?.message)}`);
+    }
+  }
+
   // One service: run its check with --record; `ok` only from a real, recorded pass.
   async function runCheck(service) {
     const res = await edges.runChecks({ services: [service], record: true });
     const s = res.services[service] || { pass: false, lines: [] };
     const ok = s.pass && (service === 'memory' || isVerified(readState(), service));
+    if (ok) await recordAccount(service);
     return { service, ok, items: s.lines };
   }
 
@@ -180,8 +195,15 @@ export function createApi(deps = {}) {
       run: async ({ service, restart }) => {
         const key = `login-${service}`;
         if (restart) jobs.reset(key);
-        const spec = loginJobSpec(service, { env: loginEnv({ shimDir: d.shimDir, env }), identity: edges.gitIdentity });
-        return jobs.start(key, edges.jobSpec(key, spec));
+        const spec = edges.jobSpec(key, loginJobSpec(service, { env: loginEnv({ shimDir: d.shimDir, env }), identity: edges.gitIdentity }));
+        const followUp = spec.onDone;
+        return jobs.start(key, {
+          ...spec,
+          onDone: async (job) => {
+            await recordAccount(accountService(service));
+            await followUp?.(job);
+          },
+        });
       },
     },
     'job.get': { args: shape({ key: JOB_KEY }, ['key']), run: async ({ key }) => jobs.view(key) },
@@ -287,6 +309,8 @@ export function createApi(deps = {}) {
     call,
     names: Object.keys(methods),
     shutdown: () => jobs.killAll(),
+    // main.js: ask before quitting or restarting for an update while this is true.
+    hasRunningJobs: () => jobs.hasRunningJobs(),
     // Mock mode only: switch scenario and forget all jobs (POST /api/mock).
     setMockScenario: deps.mock
       ? (scenario) => { deps.mock.setScenario(scenario); for (const k of Object.keys(jobs.all())) jobs.reset(k); return { scenario }; }

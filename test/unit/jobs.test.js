@@ -141,3 +141,20 @@ test('token env vars are stripped for logins', () => {
   const env = stripTokenEnv({ PATH: '/bin', GH_TOKEN: 'x', GITHUB_TOKEN: 'x', CLOUDFLARE_API_TOKEN: 'x', RAILWAY_TOKEN: 'x', EXPO_TOKEN: 'x' });
   assert.deepEqual(env, { PATH: '/bin' });
 });
+
+test('hasRunningJobs covers process and task jobs', async () => {
+  const jobs = createJobs();
+  assert.equal(jobs.hasRunningJobs(), false);
+  const child = startFake(jobs, 'p');
+  assert.equal(jobs.hasRunningJobs(), true);
+  await child.exit(0);
+  await tick();
+  assert.equal(jobs.hasRunningJobs(), false);
+  let release;
+  jobs.startTask('t', () => new Promise((r) => { release = r; }));
+  assert.equal(jobs.hasRunningJobs(), true);
+  await tick();
+  release();
+  await tick();
+  assert.equal(jobs.hasRunningJobs(), false);
+});

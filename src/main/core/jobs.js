@@ -192,6 +192,8 @@ export function createJobs({ spawn = nodeSpawn, log = null, now = () => Date.now
   const all = () => Object.fromEntries([...jobs.keys()].map((k) => [k, view(k)]));
   const get = (key) => jobs.get(key);
   const killAll = () => { for (const k of jobs.keys()) cancel(k); };
+  // True while any install, login or finish job is still running (ask before quitting/restarting).
+  const hasRunningJobs = () => [...jobs.values()].some((j) => j.state === 'running');
 
-  return { start, startTask, view, cancel, reset, all, get, killAll };
+  return { start, startTask, view, cancel, reset, all, get, killAll, hasRunningJobs };
 }
