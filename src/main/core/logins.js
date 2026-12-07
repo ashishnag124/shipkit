@@ -7,6 +7,15 @@ import { stripAnsi, stripTokenEnv, which } from './jobs.js';
 
 export const LOGIN_SERVICES = ['github', 'cloudflare', 'cloudflare-device', 'expo', 'railway'];
 
+// For JobView.reason: the button to click again (the renderer's labels) and the tool's plain name.
+export const LOGIN_RETRY = {
+  github: 'Connect GitHub', cloudflare: 'Connect Cloudflare', 'cloudflare-device': 'Connect with a code', expo: 'Connect Expo', railway: 'Connect Railway',
+};
+const LOGIN_TOOL = {
+  github: 'The GitHub tool', cloudflare: 'The Cloudflare tool', 'cloudflare-device': 'The Cloudflare tool', expo: 'The Expo tool', railway: 'The Railway tool',
+};
+const reasonOpts = (service) => ({ retry: LOGIN_RETRY[service], tool: LOGIN_TOOL[service], login: true });
+
 export function loginEnv({ shimDir, env = process.env } = {}) {
   return stripTokenEnv(childEnv({ shimDir, base: env }));
 }
@@ -99,7 +108,12 @@ export async function accountWhoami(service, { env, exec = run, timeout = 15_000
 }
 
 // Job spec for one login. `identity(apply)` is the gitIdentity to use after GitHub.
-export function loginJobSpec(service, { env, exec = run, identity, platform = process.platform }) {
+export function loginJobSpec(service, opts) {
+  const spec = loginCommand(service, opts);
+  return { ...spec, ...reasonOpts(service) };
+}
+
+function loginCommand(service, { env, exec = run, identity, platform = process.platform }) {
   const wrangler = (extra) => (which('wrangler', env)
     ? { cmd: 'wrangler', args: ['login', ...extra] }
     : { cmd: 'npx', args: ['--yes', 'wrangler', 'login', ...extra] });

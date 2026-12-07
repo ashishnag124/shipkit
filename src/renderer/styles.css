@@ -118,7 +118,7 @@ code, pre { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 
 /* Narrow window: step list collapses into one line "Step 5 of 9 · GitHub ▾". */
 @media (max-width: 860px) {
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: 1fr; align-content: start; }
   .sidebar {
     position: sticky; top: 0; z-index: 20; height: auto; overflow: visible;
     padding: 8px 14px; border-right: 0; border-bottom: 1px solid var(--line); gap: 0;
@@ -358,3 +358,55 @@ code, pre { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 .sk-check { margin-top: 10px; }
 .sk-check-result:not(:empty), .sk-async-out:not(:empty) { margin-top: 10px; }
 #help-body { margin-top: 12px; }
+
+/* ---------- round 3 fixes ---------- */
+/* One time estimate per screen: the sidebar's when it is shown, the top bar's when narrow,
+   none when the step body shows its own (Welcome, What you'll build). */
+@media (min-width: 861px) { .topbar .time-left { display: none; } }
+.step-shows-time .time-left, .step-shows-time .side-time { display: none; }
+@media (max-width: 860px) {
+  .topbar:has(.time-left:empty), .step-shows-time .topbar { display: none; }
+  .topbar { margin-bottom: 8px; }
+}
+#banner:empty { display: none; }
+
+.sk-callout-attention { background: var(--amber-soft); border-color: var(--amber-line); }
+.sk-callout-attention .sk-callout-icon { color: var(--amber); }
+.sk-waiting-on {
+  font-size: 18px; padding: 12px 14px; border-radius: 10px;
+  background: var(--amber-soft); border: 1.5px solid var(--amber-line);
+}
+.sk-come-back { margin: 0; font-weight: 600; }
+.sk-browser-line { margin-top: 4px; }
+.sk-browser-line .sk-browser-note { margin-left: 0; display: block; }
+.sk-job details { margin-top: 10px; }
+#later-link { font-weight: 500; }
+
+.owner-text { border: 1.5px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; background: var(--accent-soft); }
+.owner-text-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.owner-text-body { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 15px; margin: 0; }
+
+.mac-expect { border: 1px solid var(--info-line); background: var(--info-soft); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 14px; }
+.mac-expect .sk-steps { margin-bottom: 0; }
+.mac-all { margin-bottom: 14px; }
+.mac-all > .sk-btn-primary { padding: 12px 26px; font-size: 18px; }
+.mac-row.is-now .sk-check-mark { border: 3px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: sk-spin 0.9s linear infinite; }
+.mac-row.is-now { background: var(--accent-soft); }
+.mac-now { font-weight: 600; }
+.mac-tools li.busy { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.result-list li .result-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.result-reason { display: block; font-size: 15px; color: var(--muted); }
+.result-list.waiting li { background: var(--info-soft); flex-direction: column; align-items: flex-start; }
+.result-list.untouched li { background: var(--ok-soft); }
+.next-step { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.finish-close { margin-top: 18px; }
+
+/* ---------- round 4 fixes ---------- */
+.time-main, .time-wait, .time-note { display: block; }
+.time-wait, .time-note { font-size: 13px; margin-top: 2px; }
+.later-saved { background: var(--amber-soft); border-color: var(--amber-line); }
+.sk-browser-line .sk-browser-note { font-size: 14px; }
+.finish-help { margin-top: 14px; }
+.finish-help .sk-btn-link { font-size: inherit; }
+.sk-details h4 { margin: 4px 0 6px; font-size: 17px; }

@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import {
   CFG, HOME, ensureCfg, readState, patchState, recordVerified, secretPresence, services, dnsOnCloudflare, readSnapshot, validDomain,
 } from '../../../resources/scripts/lib.mjs';
@@ -19,7 +20,7 @@ const TOOL_ID = { python: 'python3', cocoapods: 'pod', 'eas-cli': 'eas' };
 function startWorld(scenario) {
   return {
     scenario,
-    installed: new Set(scenario === 'fresh-mac' ? [] : ALL_TOOLS),
+    installed: new Set(scenario === 'fresh-mac' ? [] : [...ALL_TOOLS, 'shellenv']),
     loggedIn: new Set(),
     git: { name: '', email: '' },
     opened: [],
@@ -40,8 +41,8 @@ function fakeProcess(steps, delay) {
     if (killed) return;
     const step = steps[i++];
     if (!step) return;
+    step.then?.();
     if ('exit' in step) {
-      step.then?.();
       proc.emit('close', step.exit);
       return;
     }
@@ -59,7 +60,15 @@ function fakeProcess(steps, delay) {
   return proc;
 }
 
-export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
+// Same wording as check_setup.sh's wait line for the apple check.
+function appleWaitLine(ap) {
+  if (ap.owner === 'other') return "App Store Connect: the owner hasn't added you to their Apple team yet — nothing for you to do until they do";
+  if (ap.owner === 'company') return "App Store Connect: your company's Apple account isn't ready yet — nothing for you to do until Apple approves it or someone there adds you to its Apple team";
+  return "App Store Connect: Apple hasn't finished approving your developer account yet — nothing to do but wait for Apple's email";
+}
+
+// arch: 'arm64' (default) or 'x86_64' (an Intel Mac: Homebrew needs the Terminal fallback).
+export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' } = {}) {
   if (!SCENARIOS.includes(scenario)) throw new Error(`Unknown mock scenario "${scenario}". Use one of: ${SCENARIOS.join(', ')}`);
   let world = startWorld(scenario);
   const later = (fn) => setTimeout(fn, delayMs * 4);
@@ -72,11 +81,12 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
       case 'clt':
         return [{ out: 'clt started Apple pop-up: click Install, then Agree. Takes 5-15 minutes.' }, { exit: 0, then: () => later(() => { world.installed.add('clt'); world.installed.add('git'); }) }];
       case 'homebrew':
+        if (arch !== 'arm64') return [{ out: 'homebrew terminal Intel Mac: run in Terminal: /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"' }, { exit: 2 }];
         return [{ out: 'homebrew started Installer opened: Continue → Agree → Install, then your Mac password.' }, { exit: 0, then: () => later(() => world.installed.add('homebrew')) }];
       case 'xcode':
         return [{ out: 'xcode started App Store opened: click Get / Install. About an hour.' }, { exit: 0, then: () => later(() => world.installed.add('xcode')) }];
       case 'shellenv':
-        return [{ out: `shellenv ok ${HOME}/.zprofile` }, { exit: 0 }];
+        return [{ out: `shellenv ok ${HOME}/.zprofile` }, done(['shellenv'])];
       case 'claude':
         return [{ out: 'Downloading Claude Code…' }, { out: 'Installing Claude Code…' }, { out: 'claude ok' }, done(['claude'])];
       case 'tools': {
@@ -88,9 +98,11 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
         const all = [...formulae, ...npm];
         const steps = [];
         all.forEach((f, n) => {
-          steps.push({ out: `progress ${n} ${all.length} ${f}`, wait: 0 }, { out: `${f} installing` }, { out: `${f} ok`, wait: 0 });
+          // Each tool shows as installed as soon as it's done, as mac_setup.sh status would.
+          steps.push({ out: `progress ${n} ${all.length} ${f}`, wait: 0 }, { out: `${f} installing` }, { out: `${f} ok`, wait: 0, then: () => world.installed.add(TOOL_ID[f] || f) });
         });
-        steps.push({ out: `progress ${all.length} ${all.length} -`, wait: 0 }, done(all.map((f) => TOOL_ID[f] || f)));
+        // mac_setup.sh tools runs shellenv first.
+        steps.push({ out: `progress ${all.length} ${all.length} -`, wait: 0 }, done([...all.map((f) => TOOL_ID[f] || f), 'shellenv']));
         return steps;
       }
       default:
@@ -153,9 +165,11 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
       const has = world.installed.has(id);
       if (id === 'python3' && !has) items[id] = { state: 'system', detail: "Apple's built-in copy" };
       else if (id === 'xcode') items[id] = has ? { state: 'ok', detail: 'Xcode 26.1' } : { state: 'missing', detail: '' };
-      else items[id] = has ? { state: 'ok', detail: { clt: '/Library/Developer/CommandLineTools', homebrew: '/opt/homebrew/bin/brew' }[id] || `/opt/homebrew/bin/${id}` } : { state: 'missing', detail: '' };
+      else items[id] = has ? { state: 'ok', detail: { clt: '/Library/Developer/CommandLineTools', homebrew: '/opt/homebrew/bin/brew' }[id] || `/opt/homebrew/bin/${id}` } : { state: 'missing', detail: id === 'homebrew' ? arch : '' };
     }
-    items.shellenv = { state: 'ok', detail: `${HOME}/.zprofile` };
+    // Same as mac_setup.sh status: ready only once Homebrew is installed and the profile lines are written.
+    if (!world.installed.has('homebrew')) items.shellenv = { state: 'missing', detail: 'needs Homebrew first' };
+    else items.shellenv = world.installed.has('shellenv') ? { state: 'ok', detail: `${HOME}/.zprofile` } : { state: 'missing', detail: '' };
     return items;
   }
 
@@ -172,28 +186,37 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
         const want = [['clt', 'Apple developer tools (git, compilers)'], ['homebrew', 'Homebrew'], ['gh', 'GitHub tool (gh)'], ['node', 'Node.js'], ['python3', 'Python 3'], ['uv', 'Python package tool (uv)'], ['jq', 'jq'], ['wrangler', 'Cloudflare tool (wrangler)']];
         if (p.ios === 'now') { want.push(['watchman', 'watchman (for iPhone app development)'], ['pod', 'CocoaPods (for iPhone app development)']); if (p.iosPath !== 'native') want.push(['eas', 'Expo tool (eas)']); }
         if (p.data === 'railway') want.push(['railway', 'Railway tool']);
-        for (const [id, label] of want) (world.installed.has(id) ? ok(label) : bad(`${label}: not installed yet`));
+        for (const [id, label] of want) (world.installed.has(id) ? ok(label) : bad(`${label}: not installed yet — install it in Set up your Mac`));
         break;
       }
-      case 'github': world.loggedIn.has('github') ? ok('GitHub: logged in as octo-test') : bad('GitHub: not connected yet'); break;
-      case 'cloudflare': world.loggedIn.has('cloudflare') ? ok('Cloudflare: logged in (cf@example.test)') : bad('Cloudflare: not connected yet'); break;
-      case 'railway': world.loggedIn.has('railway') ? ok('Railway: logged in') : bad('Railway: not connected yet'); break;
-      case 'expo': world.loggedIn.has('expo') ? ok('Expo: logged in as expo-test') : bad('Expo: not connected yet'); break;
+      case 'github': world.loggedIn.has('github') ? ok('GitHub: logged in as octo-test') : bad('GitHub: not connected yet — click Connect GitHub'); break;
+      case 'cloudflare': world.loggedIn.has('cloudflare') ? ok(`Cloudflare: logged in as ${ACCOUNTS.cloudflare}`) : bad('Cloudflare: not connected yet — click Connect Cloudflare'); break;
+      case 'railway': world.loggedIn.has('railway') ? ok(`Railway: logged in as ${ACCOUNTS.railway}`) : bad('Railway: not connected yet — click Connect Railway'); break;
+      case 'expo': world.loggedIn.has('expo') ? ok(`Expo: logged in as ${ACCOUNTS.expo}`) : bad('Expo: not connected yet — click Connect Expo'); break;
       case 'domain': {
         const d = s.domain || {};
-        if (!d.name || !validDomain(d.name)) { bad('Domain: no domain name saved yet'); break; }
-        if (!dnsOnCloudflare(s)) { ok(`${d.name}: left exactly as it is (not on Cloudflare)`); break; }
-        if (fails()) bad(`${d.name}: nameservers are not Cloudflare's yet`); else ok(`${d.name}: nameservers are Cloudflare's`);
-        if (secrets.CLOUDFLARE_DNS_API_TOKEN) ok('DNS token saved'); else bad('DNS token: not saved yet');
-        if (d.zoneId) ok('Zone ID saved'); else bad('Zone ID: not saved yet');
+        if (!d.situation || d.situation === 'none') { bad('Domain: not set up yet — choose what to do in the Domain step'); break; }
+        if (!d.name || !validDomain(d.name)) { bad('Domain: name not entered yet — type it in the Domain step'); break; }
+        if (!dnsOnCloudflare(s)) { ok(`Domain ${d.name}: left exactly as it is (by choice)`); break; }
+        // Only the nameserver item until Cloudflare is active (same as check_setup.sh).
+        if (fails()) { bad(`Domain ${d.name}: Cloudflare isn't active for it yet — change the nameservers where you bought it (Domain step); after that it usually takes under an hour, sometimes longer`); break; }
+        ok(`Domain ${d.name}: active on Cloudflare`);
+        if (secrets.CLOUDFLARE_DNS_API_TOKEN) ok('Cloudflare DNS token: active'); else bad('Cloudflare DNS token: not saved yet — save it in the Domain step');
+        if (/^[a-f0-9]{32}$/i.test(d.zoneId || '')) ok('Zone ID saved'); else bad("ShipKit hasn't found your domain on Cloudflare yet — open the Domain step and click Look again");
         break;
       }
-      case 'apple':
-        if (world.scenario === 'waiting-apple') bad("App Store Connect: Apple hasn't finished approving your developer account yet");
+      case 'apple': {
+        // Like check_setup.sh: with no key saved, the state's "still waiting for access" is the one line.
+        const ap = s.apple || {};
+        const noAccess = ap.owner === 'other' ? ap.invited !== true
+          : ap.owner === 'company' ? ap.approved !== true && ap.invited !== true : ap.approved !== true;
+        const noKey = !secrets.ASC_KEY_ID && !secrets.ASC_ISSUER_ID && !secrets.ASC_KEY_PATH;
+        if (world.scenario === 'waiting-apple' || (noKey && noAccess)) bad(appleWaitLine(ap));
         else if (secrets.ASC_KEY_ID && secrets.ASC_ISSUER_ID && secrets.ASC_KEY_PATH) ok('App Store Connect key works');
-        else bad('App Store Connect key: not added yet');
+        else bad('App Store Connect key: not saved yet — add it in the iPhone step');
         break;
-      case 'xcode': world.installed.has('xcode') ? ok('Xcode 26.1 installed and selected') : bad('Xcode: not installed yet'); break;
+      }
+      case 'xcode': world.installed.has('xcode') ? ok('Xcode 26.1 installed and selected') : bad('Xcode: not installed yet — click Open Xcode in the App Store in the iPhone step'); break;
       case 'memory': {
         let text = '';
         try { text = readFileSync(join(HOME, '.claude', 'CLAUDE.md'), 'utf8'); } catch { /* none yet */ }
@@ -230,9 +253,15 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
   }
 
   // Who the person is logged in as, once logged in (see api.js recordAccount).
-  const ACCOUNTS = { cloudflare: 'linda@example.com', railway: 'linda@example.com', expo: 'linda' };
+  // Neutral example identities: the same for every persona's run.
+  const ACCOUNTS = { cloudflare: 'you@example.com', railway: 'you@example.com', expo: 'your-name' };
   async function whoami(service) {
     return world.loggedIn.has(service) ? ACCOUNTS[service] ?? null : null;
+  }
+
+  // claude.appStatus: the desktop app is missing on a fresh Mac; the command follows the mock install.
+  async function claudeAppStatus() {
+    return { app: world.scenario !== 'fresh-mac', cli: world.installed.has('claude') };
   }
 
   async function whois() {
@@ -282,6 +311,12 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
     return { domain, ns, rows, problems: rows.filter((r) => r.result === 'missing' || r.result === 'different').length };
   }
 
+  // A fake 32-hex Zone ID (domain.zone); real tokens are never sent anywhere in mock mode.
+  async function zoneId(domain) {
+    if (fails()) throw new PlainError("Cloudflare didn't accept the saved DNS token. Make a new token with the Edit zone DNS template and save it again.");
+    return createHash('sha256').update(`mock-zone:${domain}`).digest('hex').slice(0, 32);
+  }
+
   const pickKey = async () => ({
     filename: 'AuthKey_MOCK123456.p8',
     content: '-----BEGIN PRIVATE KEY-----\nTU9DSy1LRVktTk9ULVJFQUwtTU9DSy1LRVktTk9ULVJFQUw=\n-----END PRIVATE KEY-----\n',
@@ -300,10 +335,12 @@ export function createMock({ scenario = 'happy', delayMs = 350 } = {}) {
       macStatus: async () => macStatus(),
       gitIdentity,
       whoami,
+      claudeAppStatus,
       whois,
       nameservers,
       dnsSnapshot,
       dnsCompare,
+      zoneId,
       pickKey,
       macVersion: async () => '26.1 (mock)',
       openExternal: async (url) => { world.opened.push(url); },

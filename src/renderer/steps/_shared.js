@@ -1,7 +1,9 @@
 // Helpers shared by the account steps (github, cloudflare, domain, railway, iphone).
 // Built only on the documented ui.js helpers (docs/API.md); nothing here marks a
 // step done — the shell owns Continue and the ✓ status.
-import { h, steps, details, button, code, callout, checkList, para } from '../ui.js';
+import * as UI from '../ui.js';
+
+const { h, steps, details, button, code, callout, checkList, para, choice } = UI;
 
 export const st = (view) => (view && view.state) || {};
 export const isVerified = (view, svc) => !!(view && view.verified && view.verified[svc] && view.verified[svc].ok);
@@ -32,19 +34,61 @@ export function part(title, done, ...children) {
     ...children);
 }
 
-// Collapsed "Having trouble?" block; open by default for "Explain everything".
-export function trouble(ctx, summary, ...children) {
-  const el = details(summary || 'Having trouble?', ...children);
-  if (el && el.tagName === 'DETAILS') el.open = ctx.level === 'new';
+// Terminal help is for a helper, never the person: always collapsed, in both comfort levels.
+// Uses ui.js helperDetails() when the shell provides it.
+export const HELPER_TITLE = 'For a helper: do this from Terminal';
+export function helperBlock(...children) {
+  if (typeof UI.helperDetails === 'function') return UI.helperDetails(...children);
+  return details(HELPER_TITLE, { open: false }, ...children);
+}
+
+// One Terminal line with a Copy button. Only ever used inside helperBlock().
+export function terminalLine(command, after) {
+  return h('div', { class: 'sk-terminal' }, code(command), after ? para(after) : '');
+}
+
+// A caution that is not an error: amber, not red.
+export function caution(...children) {
+  const el = callout('info', ...children);
+  el.classList.add('sk-caution');
   return el;
 }
 
-// One Terminal line, explained, with a Copy button. Only ever used inside trouble().
-export function terminalLine(command, after, { intro = true } = {}) {
-  return h('div', { class: 'sk-terminal' },
-    intro ? para('Open Terminal: press ⌘ and Space together, type Terminal, and press Return. Then paste this line and press Return:') : '',
-    code(command),
-    after ? para(after) : '');
+// "Do you already have a … account?" — saved in state as <svc>.hasAccount (true/false).
+export function hasAccountChoice(ctx, svc, site) {
+  const v = (st(ctx.view)[svc] || {}).hasAccount;
+  return choice({
+    name: `${svc}-has-account`, label: `Do you already have a ${site} account?`,
+    value: v === true ? 'yes' : v === false ? 'no' : null,
+    options: [{ value: 'yes', label: 'Yes, I have one' }, { value: 'no', label: 'No, not yet' }],
+    onchange: async (x) => { await ctx.patch({ [svc]: { hasAccount: x === 'yes' } }); ctx.rerender(); },
+  });
+}
+export function hasAccount(view, svc) {
+  const v = (st(view)[svc] || {}).hasAccount;
+  return v === true ? 'yes' : v === false ? 'no' : null;
+}
+
+// Has the person done this login? Main keeps <svc>.connected in state (false when the latest
+// check failed, true after a login or a passing check); when it is there, it decides. Before
+// it exists: the login job finished this session, or the last real check passed, or a login
+// recorded who they are and no check has run since.
+export function loginDone(view, svc, jobKeys, accountField) {
+  const c = (st(view)[svc] || {}).connected;
+  if (typeof c === 'boolean') return c;
+  const jobs = (view && view.jobs) || {};
+  if (jobKeys.some((k) => jobs[k] && jobs[k].state === 'done')) return true;
+  const v = view && view.verified && view.verified[svc];
+  if (v) return !!v.ok;
+  return !!(accountField && (st(view)[svc] || {})[accountField]);
+}
+
+// A small collapsed block that stays open across re-renders (keyed by `key`).
+const openMinis = new Set();
+export function mini(key, summary, ...children) {
+  const el = h('details', { class: 'sk-mini', open: openMinis.has(key) }, h('summary', null, summary), ...children);
+  el.addEventListener('toggle', () => { if (el.open) openMinis.add(key); else openMinis.delete(key); });
+  return el;
 }
 
 // Plain-words error shown under a button.
@@ -79,9 +123,9 @@ export function checkNow(ctx, service, label = 'Check now') {
   const box = h('div', { class: 'sk-check-result' });
   const show = (r) => {
     if (!r) return;
-    box.replaceChildren(
-      r.ok ? callout('success', 'This part works.') : callout('pending', 'Not working yet:'),
-      checkList(r.items || []));
+    // The reasons sit inside the box they belong to.
+    box.replaceChildren(r.ok ? callout('success', 'This part works.', checkList(r.items || []))
+      : callout('pending', 'Not working yet:', checkList(r.items || [])));
   };
   show(lastChecks.get(service));
   const run = asyncButton(label, async () => {
@@ -94,6 +138,18 @@ export function checkNow(ctx, service, label = 'Check now') {
   return h('div', { class: 'sk-check' }, run, box);
 }
 export function lastCheck(service) { return lastChecks.get(service); }
+export function forgetCheck(service) { lastChecks.delete(service); }
+
+// Runs a real check once without a click (e.g. Xcode is already installed), keeping the
+// result for checkNow() to show. Same check.run as the button; it never fakes a pass.
+const autoRan = new Set();
+export function autoCheck(ctx, service, key = service) {
+  if (autoRan.has(key)) return;
+  autoRan.add(key);
+  ctx.call('check.run', { service })
+    .then(async (r) => { lastChecks.set(service, r); await ctx.refresh(); ctx.rerender(); })
+    .catch(() => { /* the person can still press the check button */ });
+}
 
 // The .p8 picker. In the app, main shows a native file picker and the file's
 // contents never reach this page. In browser dev mode (no window.shipkit) the

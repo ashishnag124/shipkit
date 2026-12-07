@@ -9,7 +9,7 @@ const OWN_DOMAIN = ['cloudflare', 'elsewhere-empty', 'elsewhere-live'];
 const ELSEWHERE = ['elsewhere-empty', 'elsewhere-live'];
 
 let editing = null;   // question key being changed
-let whoisNote = null; // { text, kind } after "Not sure — find out for me"
+let whoisNote = null; // { text, kind } while looking up, or when the lookup found nothing
 let nameError = '';
 
 function cleanDomain(v) {
@@ -82,8 +82,11 @@ function questions(s) {
   ].filter((q) => !q.show || q.show());
 }
 
-function labelFor(q, v) {
-  if (q.type === 'registrar') return v === 'Other' ? 'Somewhere else' : v;
+function labelFor(q, v, s) {
+  if (q.type === 'registrar') {
+    const name = v === 'Other' ? 'a company not on this list' : v;
+    return ((s.domain || {}).registrarFound) ? `Found for you: ${name}` : (v === 'Other' ? 'Somewhere else' : v);
+  }
   if (q.type === 'text') return v;
   const o = (q.options || []).find((x) => x.value === v);
   return o ? o.label : v;
@@ -95,9 +98,10 @@ function costRows(s) {
   if (p.data === 'cloudflare') rows.push(COST.cloudflareData);
   if (p.data === 'railway') rows.push(COST.railway);
   if (d.situation === 'buy') rows.push(COST.domainBuy);
-  else if (OWN_DOMAIN.includes(d.situation)) rows.push(COST.domainOwned);
+  else if (OWN_DOMAIN.includes(d.situation) && d.dnsPlan !== 'keep') rows.push(COST.domainOwned);
   if (p.ios === 'now') {
-    rows.push(COST.apple);
+    const owner = (s.apple || {}).owner;
+    rows.push(owner === 'other' ? COST.appleOwner : owner === 'company' ? COST.appleCompany : COST.apple);
     if (p.iosPath === 'native') rows.push(COST.xcode); else if (p.iosPath === 'expo') rows.push(COST.expo);
   } else if (p.ios === 'later') rows.push(COST.appleLater);
   return rows;
@@ -106,13 +110,15 @@ function costRows(s) {
 function costTable(s) {
   const rows = costRows(s);
   const card = rows.filter((r) => r.card);
+  const owner = (s.apple || {}).owner;
+  const ownerPays = ((s.plans || {}).ios === 'now') && (owner === 'other' || owner === 'company');
   return h('div', { class: 'cost-box' },
     h('h3', null, 'What this will cost you'),
     h('table', { class: 'sk-table' },
       h('tbody', null, rows.map((r) => h('tr', null, h('td', null, r.what), h('td', { class: 'price' }, r.price))))),
     para({ class: 'sk-hint' }, card.length
-      ? `Only ${card.map((r) => r.what.replace(/^A new /, 'the new ')).join(' and ')} will ask for a card. Nothing else should — if a page asks, stop.`
-      : 'Nothing here asks for a card. If a page asks for one, stop — you don’t need it.'));
+      ? `Only ${card.map((r) => r.what.replace(/^A new /, 'the new ')).join(' and ')} will ask you for a card — and Claude, if you don’t have a paid plan yet. Nothing else should — if a page asks, stop.`
+      : `Nothing here asks you for a card, apart from Claude if you don’t have a paid plan yet${ownerPays ? ` (Apple asks ${owner === 'company' ? 'the company' : 'the business owner'} when they sign up)` : ''}. If any other page asks you for one, stop — you don’t need it.`));
 }
 
 export default {
@@ -147,9 +153,9 @@ export default {
       const isEditing = editing === q.key;
       if (v && !isEditing) {
         out.push(h('div', { class: 'answered' },
-          h('div', null, h('span', { class: 'answered-q' }, q.ask), h('span', { class: 'answered-a' }, labelFor(q, v))),
+          h('div', null, h('span', { class: 'answered-q' }, q.key === 'registrar' && (s.domain || {}).registrarFound ? 'Who looks after your domain’s name' : q.ask), h('span', { class: 'answered-a' }, labelFor(q, v, s))),
           button('Change', () => { editing = q.key; ctx.rerender(); reveal(); }, { kind: 'link' })));
-        if (q.key === 'registrar' && whoisNote && whoisNote.kind === 'success') out.push(callout('success', whoisNote.text));
+        if (q.key === 'registrar' && (s.domain || {}).registrarFound) out.push(foundNote(v));
         continue;
       }
       out.push(renderQuestion(ctx, s, q, answer));
@@ -192,6 +198,15 @@ export default {
   },
 };
 
+// After "Not sure — find out for me": what was found, without alarming anyone who only knows
+// the company that runs their website.
+function foundNote(found) {
+  const where = found === 'Other' ? 'a company that isn’t on ShipKit’s list' : found;
+  return callout('info', `Your domain’s name is held at ${where}.`,
+    para('That’s often set up by whoever built your website, and your website itself can be with a different company — that’s normal.'),
+    para(found === 'Other' ? 'You don’t need to log in anywhere now.' : `You don’t need to log in to ${found} now.`));
+}
+
 function renderQuestion(ctx, s, q, answer) {
   const d = s.domain || {};
   const wrap = (...kids) => h('section', { class: 'question is-active' }, ...kids);
@@ -219,18 +234,18 @@ function renderQuestion(ctx, s, q, answer) {
     const options = REGISTRARS.map((r) => ({ value: r, label: r === 'Squarespace' ? 'Squarespace (or Google Domains)' : r === 'Other' ? 'Somewhere else' : r }));
     options.push({ value: '__unsure', label: 'Not sure — find out for me', hint: 'ShipKit looks it up in the public records. Nothing is changed.' });
     return wrap(
-      ctx.level === 'new' ? para('The company you bought it from is called the ', term(...GLOSSARY.registrar), '. ShipKit uses this to show you the right buttons later.') : null,
+      ctx.level === 'new' ? para('This is the company you pay each year to keep the name — usually where you bought it. It may not be the company that runs your website. ShipKit uses this to show you the right buttons later.') : null,
       choice({
         name: 'registrar', label: q.ask, value: d.registrar || null, options,
         onchange: async (v) => {
-          if (v !== '__unsure') { whoisNote = null; await answer(q, { domain: { registrar: v } }); return; }
+          if (v !== '__unsure') { whoisNote = null; await answer(q, { domain: { registrar: v, registrarFound: false } }); return; }
           whoisNote = { kind: 'info', text: 'Looking it up…' };
           ctx.rerender();
           let found;
           try { found = ((await ctx.call('domain.whois', { domain: d.name })) || {}).registrar || ''; } catch { found = ''; }
           if (found) {
-            whoisNote = { kind: 'success', text: `Found it: ${d.name} is registered at ${found === 'Other' ? 'a company not on this list (choose “Somewhere else”)' : found}.` };
-            await answer(q, { domain: { registrar: found } });
+            whoisNote = null;
+            await answer(q, { domain: { registrar: found, registrarFound: true } });
           } else {
             whoisNote = { kind: 'pending', text: 'The public records didn’t say. Choose “Somewhere else” for now — the domain step shows steps that work anywhere. Your domain company’s emails or bills will also tell you.' };
             ctx.rerender();

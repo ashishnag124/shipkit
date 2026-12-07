@@ -10,6 +10,7 @@ const ALLOWED_HOSTS = [
   'apps.apple.com',
   'nodejs.org',
   'brew.sh',
+  'claude.ai',
   // Registrars
   'godaddy.com',
   'squarespace.com',

@@ -41,7 +41,12 @@ test('cleanSecret matches set_secret.sh on multi-line pastes and leftover quotes
   assert.equal(lib.cleanSecret('RESEND_API_KEY', '\u00a0abc\u3000'), 'abc');
   assert.throws(() => lib.cleanSecret('RESEND_API_KEY', 'a\u00a0b'), /space in the middle/);
   assert.throws(() => lib.cleanSecret('bad name', 'abc'), /valid secret name/);
-  assert.throws(() => lib.cleanSecret('RESEND_API_KEY', undefined), /empty/);
+  assert.throws(() => lib.cleanSecret('RESEND_API_KEY', undefined), { message: lib.EMPTY_SECRET });
+});
+
+test('an empty value gets the app wording, not set_secret.sh\'s --clipboard hint', () => {
+  assert.equal(lib.EMPTY_SECRET, 'Nothing to save yet — copy the token from the website, then paste it here.');
+  for (const v of ['', '  \n', '""']) assert.throws(() => lib.cleanSecret('RESEND_API_KEY', v), { message: lib.EMPTY_SECRET });
 });
 
 test('setSecret only accepts known names and returns no value', () => {

@@ -46,17 +46,17 @@ export function chooseHome({ argv = process.argv.slice(2), env = process.env } =
 
 const sameToken = (a, b) => typeof a === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export async function startDevServer({ port = Number(process.env.PORT || 0), mockScenario, mockDelayMs, log = console } = {}) {
+export async function startDevServer({ port = Number(process.env.PORT || 0), mockScenario, mockDelayMs, mockArch, log = console } = {}) {
   if (process.versions.electron) throw new Error('The dev server never runs inside the app.');
   const { createApi } = await import('./api.js');
   const { ensureNodeShim } = await import('./core/env.js');
   const mockMod = mockScenario ? await import('./core/mock.js') : null;
-  const mock = mockMod ? mockMod.createMock({ scenario: mockScenario, delayMs: mockDelayMs }) : null;
+  const mock = mockMod ? mockMod.createMock({ scenario: mockScenario, delayMs: mockDelayMs, ...(mockArch ? { arch: mockArch } : {}) }) : null;
   const shimDir = mkdtempSync(join(tmpdir(), 'shipkit-shim-'));
   ensureNodeShim(shimDir);
 
   const api = createApi({
-    scriptsDir: SCRIPTS, shimDir, mock, appVersion: JSON.parse(readFileSync(new URL('../../package.json', import.meta.url))).version + '-dev',
+    scriptsDir: SCRIPTS, shimDir, mock, ...(mock && mockArch ? { arch: mockArch } : {}), appVersion: JSON.parse(readFileSync(new URL('../../package.json', import.meta.url))).version + '-dev',
     log: { info: (m) => log.log(m), warn: (m) => log.warn(m), error: (m) => log.error(m) },
     // No native picker in a browser: the page sends {filename, content} itself.
     pickKeyFile: null,
@@ -165,7 +165,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.env.HOME = home;
     const scenario = process.env.SHIPKIT_MOCK ? (process.env.SHIPKIT_MOCK_SCENARIO || 'happy') : null;
     const delay = process.env.SHIPKIT_MOCK_DELAY_MS ? Number(process.env.SHIPKIT_MOCK_DELAY_MS) : undefined;
-    const dev = await startDevServer({ mockScenario: scenario, mockDelayMs: delay });
+    const dev = await startDevServer({ mockScenario: scenario, mockDelayMs: delay, mockArch: process.env.SHIPKIT_MOCK_ARCH || undefined });
     console.log(`\nShipKit dev server${scenario ? ` (mock: ${scenario})` : ' (REAL tools and logins)'}`);
     console.log(`HOME: ${home}${real ? '  <-- your real home folder' : ''}`);
     console.log(`\n  ${dev.url}\n`);

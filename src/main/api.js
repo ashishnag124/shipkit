@@ -11,13 +11,13 @@ import {
 } from '../../resources/scripts/lib.mjs';
 import { runChecks, SERVICES } from './core/checks.js';
 import { redact } from './core/secrets.js';
-import { mergeAllowRules } from './core/claude.js';
+import { claudeAppStatus, mergeAllowRules } from './core/claude.js';
 import { createJobs } from './core/jobs.js';
-import { MAC_ACTIONS, macJobSpec, realMacStatus } from './core/mac.js';
+import { MAC_RETRY, MAC_START_ACTIONS, homebrewNeedsTerminal, macJobSpec, realMacStatus, runMacAll } from './core/mac.js';
 import { ACCOUNT_FIELDS, LOGIN_SERVICES, accountService, accountWhoami, gitIdentity, loginEnv, loginJobSpec } from './core/logins.js';
 import { setIds, storeKey, TEAM_TYPES } from './core/apple.js';
-import { domainArg, onCloudflare, realNameservers, realWhois } from './core/domain.js';
-import { runFinish } from './core/finish.js';
+import { domainArg, fetchZoneId, onCloudflare, readSecretValue, realNameservers, realWhois, registrarDefaults } from './core/domain.js';
+import { runFinish, markWaiting } from './core/finish.js';
 import { diagnosticsText } from './core/diagnostics.js';
 import { PlainError } from './core/errors.js';
 import { isAllowedExternalUrl } from './external.js';
@@ -89,6 +89,7 @@ function realEdges(deps) {
     jobSpec: (key, spec) => spec,
     runChecks: (opts) => runChecks({ ...opts, scriptsDir, shimDir, env }),
     macStatus: () => realMacStatus({ scriptsDir, shimDir, env }),
+    claudeAppStatus: async () => claudeAppStatus({ shimDir, env }),
     gitIdentity: (apply) => gitIdentity(apply, { env: childEnvFor(), onLogin: (login) => patchState({ github: { username: login } }) }),
     whoami: (service) => accountWhoami(service, { env: childEnvFor() }),
     whois: (d) => realWhois(d, { env: childEnvFor() }),
@@ -96,11 +97,27 @@ function realEdges(deps) {
     dnsSnapshot: (d) => plain(() => dnsSnapshot(d)),
     dnsCompare: (d, ns) => plain(() => dnsCompare(d, ns)),
     pickKey: deps.pickKeyFile || null,
+    zoneId: (domain, token) => fetchZoneId(domain, token),
     macVersion: async () => (await run('sw_vers', ['-productVersion'], { timeout: 5000 })).stdout.trim(),
     openExternal: deps.openExternal || (async () => { throw new PlainError("Links can't be opened here."); }),
     openPath: deps.openPath || (async () => {}),
   };
 }
+
+// The step that owns each checked service: a failing check takes that step's ✓ away.
+// It becomes 'recheck' (a later check failed), never 'pending' (the person's own "Finish this later").
+export const STEP_OF_SERVICE = {
+  prereqs: 'mac', github: 'github', cloudflare: 'cloudflare', domain: 'domain', railway: 'railway', apple: 'iphone', expo: 'iphone', xcode: 'iphone',
+};
+function clearStepDone(service) {
+  const step = STEP_OF_SERVICE[service];
+  if (step && readState().status?.[step] === 'done') patchState({ status: { [step]: 'recheck' } });
+}
+
+// <service>.connected in state: true after a passing check or a finished login, false once a
+// check no longer shows the login (e.g. it expired). The remembered account name stays.
+export const LOGIN_LINE = { github: 'GitHub:', cloudflare: 'Cloudflare:', railway: 'Railway:', expo: 'Expo:' };
+const setConnected = (service, connected) => patchState({ [service]: { connected } });
 
 // ---------- calendar ----------
 const icsDate = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
@@ -166,9 +183,13 @@ export function createApi(deps = {}) {
   async function runCheck(service) {
     const res = await edges.runChecks({ services: [service], record: true });
     const s = res.services[service] || { pass: false, lines: [] };
-    const ok = s.pass && (service === 'memory' || isVerified(readState(), service));
+    const state = readState();
+    const ok = s.pass && (service === 'memory' || isVerified(state, service));
     if (ok) await recordAccount(service);
-    return { service, ok, items: s.lines };
+    else if (service !== 'memory') clearStepDone(service);
+    // A check can fail for another reason (e.g. git name/email) while the login line still passes.
+    if (LOGIN_LINE[service]) setConnected(service, ok || s.lines.some((l) => l.status === 'ok' && l.text.startsWith(LOGIN_LINE[service])));
+    return { service, ok, items: markWaiting(service, s.lines, state) };
   }
 
   const methods = {
@@ -182,11 +203,25 @@ export function createApi(deps = {}) {
       run: async ({ name, value }) => { await plain(() => setSecret(name, value)); return { secrets: secretPresence() }; },
     },
     'check.run': { args: shape({ service: oneOf(SERVICES) }, ['service']), run: async ({ service }) => runCheck(service) },
-    'mac.status': { args: none, run: async () => ({ items: await edges.macStatus(), jobs: jobs.all() }) },
+    'mac.status': {
+      args: none,
+      run: async () => {
+        const items = await edges.macStatus();
+        return { items, jobs: jobs.all(), homebrewNeedsTerminal: homebrewNeedsTerminal(items) };
+      },
+    },
     'mac.start': {
-      args: shape({ action: oneOf(MAC_ACTIONS) }, ['action']),
+      args: shape({ action: oneOf(MAC_START_ACTIONS) }, ['action']),
       run: async ({ action }) => {
         const key = `mac-${action}`;
+        if (action === 'all') {
+          return jobs.startTask(key, (task) => runMacAll({
+            status: () => edges.macStatus(),
+            spec: (a) => edges.jobSpec(`mac-${a}`, macJobSpec(a, readState(), d)),
+            state: readState,
+            pollMs: deps.macPollMs ?? (deps.mock ? 700 : 3000),
+          }, task), { retry: MAC_RETRY.all });
+        }
         return jobs.start(key, edges.jobSpec(key, macJobSpec(action, readState(), d)));
       },
     },
@@ -200,6 +235,7 @@ export function createApi(deps = {}) {
         return jobs.start(key, {
           ...spec,
           onDone: async (job) => {
+            setConnected(accountService(service), true);
             await recordAccount(accountService(service));
             await followUp?.(job);
           },
@@ -234,7 +270,23 @@ export function createApi(deps = {}) {
       args: shape({ domain: DOMAIN }, ['domain']),
       run: async ({ domain }) => {
         const nameservers = await edges.nameservers(domainArg(domain));
-        return { nameservers, onCloudflare: onCloudflare(nameservers) };
+        const registrar = registrarDefaults(nameservers);
+        // Read by markWaiting: with the registrar's own nameservers still there it is not a wait.
+        patchState({ domain: { nsRegistrarStill: !!registrar } });
+        return { nameservers, onCloudflare: onCloudflare(nameservers), registrarStill: !!registrar, registrar };
+      },
+    },
+    'domain.zone': {
+      args: none,
+      run: async () => {
+        const name = readState().domain?.name;
+        if (!name || !validDomain(name)) throw new PlainError('Type your domain first, like yourname.com.');
+        const domain = domainArg(name);
+        const token = readSecretValue('CLOUDFLARE_DNS_API_TOKEN');
+        if (!token) throw new PlainError('Save the DNS token first, then try again.');
+        const zoneId = await edges.zoneId(domain, token);
+        patchState({ domain: { zoneId } });
+        return { zoneId };
       },
     },
     'dns.snapshot': {
@@ -249,6 +301,7 @@ export function createApi(deps = {}) {
         return edges.dnsCompare(domainArg(domain), n);
       },
     },
+    'claude.appStatus': { args: none, run: async () => edges.claudeAppStatus() },
     'claude.allowChecks': {
       args: none,
       run: async () => {

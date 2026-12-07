@@ -51,7 +51,12 @@ status() {
     else line xcode not-selected "installed; choose it in Xcode → Settings → Locations → Command Line Tools"; fi
   else line xcode missing; fi
   if has claude; then line claude ok "$(command -v claude)"; else line claude missing; fi
-  if grep -q 'ai-builder: local tools' "$HOME/.zprofile" 2>/dev/null; then line shellenv ok "$HOME/.zprofile"; else line shellenv missing; fi
+  # Ready only once Homebrew is installed and the lines shellenv() writes are in ~/.zprofile.
+  local rc="$HOME/.zprofile"
+  if [[ -z "$BREW" ]]; then line shellenv missing "needs Homebrew first"
+  elif grep -q 'ai-builder: local tools' "$rc" 2>/dev/null \
+    && { [[ "$BREW" != /opt/homebrew/bin/brew ]] || grep -q 'brew shellenv' "$rc" 2>/dev/null; }; then line shellenv ok "$rc"
+  else line shellenv missing; fi
 }
 
 bootstrap() {  # Node into ~/.local so the setup window can start. No password.

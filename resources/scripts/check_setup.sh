@@ -59,16 +59,16 @@ check_prereqs() {
   want() { # id label needed(1/0)
     local s; s="$(get "$1")"
     if [[ "$s" == ok ]]; then ok "$2"
-    elif [[ "$3" == 1 ]]; then bad "$2: not installed yet"
+    elif [[ "$3" == 1 ]]; then bad "$2: not installed yet — install it in Set up your Mac"
     else skip "$2 (not needed for your choices)"; fi
   }
   if [[ "$(uname)" == "Darwin" ]]; then
     want clt "Apple developer tools (git, compilers)" 1
-    if [[ "$(get homebrew)" == ok ]]; then ok "Homebrew"; else bad "Homebrew: not installed yet"; fi
+    if [[ "$(get homebrew)" == ok ]]; then ok "Homebrew"; else bad "Homebrew: not installed yet — install it in Set up your Mac"; fi
   fi
   want gh "GitHub tool (gh)" 1
-  if [[ "$(get node)" == ok ]]; then ok "Node.js"; else bad "Node.js 20+: not installed yet"; fi
-  if [[ "$(get python3)" == ok ]]; then ok "Python 3"; else bad "Python 3 (current version): not installed yet"; fi
+  if [[ "$(get node)" == ok ]]; then ok "Node.js"; else bad "Node.js 20+: not installed yet — install it in Set up your Mac"; fi
+  if [[ "$(get python3)" == ok ]]; then ok "Python 3"; else bad "Python 3 (current version): not installed yet — install it in Set up your Mac"; fi
   want uv "Python package tool (uv)" 1
   want jq "jq" 1
   want wrangler "Cloudflare tool (wrangler)" 1
@@ -80,49 +80,55 @@ check_prereqs() {
 
 check_github() {
   for v in GH_TOKEN GITHUB_TOKEN; do
-    if [[ -n "${!v:-}" ]]; then bad "$v is set in your shell and overrides the GitHub login — remove its 'export' line from ~/.zshrc, then open a new Terminal window"; fi
+    if [[ -n "${!v:-}" ]]; then bad "A saved GitHub token ($v) is set on this Mac and overrides your GitHub login — ask whoever set up this Mac to remove it from ~/.zshrc, then restart ShipKit"; fi
   done
-  if ! has gh; then missing github "GitHub tool not installed yet"; return; fi
+  if ! has gh; then missing github "GitHub tool not installed yet — install it in Set up your Mac"; return; fi
   if gh auth status --active -h github.com >/dev/null 2>&1; then
     local login; login="$(gh api user --jq .login 2>/dev/null)" || login="?"
     ok "GitHub: logged in as $login"
   else
-    missing github "GitHub: not connected yet"
+    missing github "GitHub: not connected yet — click Connect GitHub"
     return
   fi
   local email; email="$(git config --global user.email 2>/dev/null || true)"
-  if [[ -z "$email" ]]; then bad "Name and email for your work not set yet"
+  if [[ -z "$email" ]]; then bad "Name and email for your work not set yet — click Set it now in the GitHub step"
   else ok "Your work is labelled: $(git config --global user.name) <$email>"; fi
 }
 
 check_cloudflare() {
   if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-    bad "CLOUDFLARE_API_TOKEN is set — it overrides the Cloudflare login. Remove it (the DNS token belongs in CLOUDFLARE_DNS_API_TOKEN)."
+    bad "A saved Cloudflare token (CLOUDFLARE_API_TOKEN) is set on this Mac and overrides your Cloudflare login — ask whoever set up this Mac to remove it from ~/.zshrc, then restart ShipKit"
   fi
   local W=(npx --yes wrangler); has wrangler && W=(wrangler)
-  if ! has wrangler && ! has npx; then missing cloudflare "Cloudflare: needs the developer tools first"; return; fi
+  if ! has wrangler && ! has npx; then missing cloudflare "Cloudflare: needs the developer tools first — install them in Set up your Mac"; return; fi
   local out; out="$("${W[@]}" whoami 2>&1 || true)"
   if grep -qi "you are logged in" <<<"$out"; then
     local email; email="$(grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' <<<"$out" | head -1)"
     ok "Cloudflare: logged in${email:+ as $email}"
   elif grep -qi "not authenticated\|not logged in" <<<"$out"; then
-    missing cloudflare "Cloudflare: not connected yet"
+    missing cloudflare "Cloudflare: not connected yet — click Connect Cloudflare"
   else
-    bad "Cloudflare: couldn't check ($(head -1 <<<"$out"))"
+    bad "Cloudflare: couldn't check the login right now — check your internet connection, then click Check again"
   fi
 }
 
 check_domain() {
   local domain plan situation
   domain="$(state_get domain.name)"; situation="$(state_get domain.situation)"; plan="$(state_get domain.dnsPlan)"
-  if [[ -z "$situation" || "$situation" == "none" ]]; then missing domain "Domain: not set up"; return; fi
-  if [[ -z "$domain" ]]; then bad "Domain: name not entered yet"; return; fi
+  if [[ -z "$situation" || "$situation" == "none" ]]; then missing domain "Domain: not set up yet — choose what to do in the Domain step"; return; fi
+  if [[ -z "$domain" ]]; then bad "Domain: name not entered yet — type it in the Domain step"; return; fi
   local want_cf=0
   case "$situation" in buy|cloudflare|elsewhere-empty) want_cf=1;; elsewhere-live) [[ "$plan" == "cloudflare" ]] && want_cf=1;; esac
   if (( want_cf == 0 )); then ok "Domain $domain: left exactly as it is (by choice)"; return; fi
   local ns=""; has dig && ns="$(dig +short NS "$domain" 2>/dev/null | tr '\n' ' ')"
   if [[ "$ns" != *cloudflare.com* ]]; then
-    bad "Domain $domain: not active on Cloudflare yet. After changing nameservers this usually takes under an hour, sometimes longer."
+    # Only this item while the nameservers aren't Cloudflare's: the token and Zone ID belong
+    # to a later part of the Domain step the person can't see yet.
+    if [[ "$situation" == buy ]]; then
+      bad "Domain $domain: Cloudflare isn't active for it yet — a newly bought domain usually takes a few minutes; wait, then click Check again"
+    else
+      bad "Domain $domain: Cloudflare isn't active for it yet — change the nameservers where you bought it (Domain step); after that it usually takes under an hour, sometimes longer"
+    fi
     return
   fi
   ok "Domain $domain: active on Cloudflare"
@@ -130,61 +136,79 @@ check_domain() {
     local resp status
     resp="$(curl -s --max-time 15 -H "Authorization: Bearer ${CLOUDFLARE_DNS_API_TOKEN}" https://api.cloudflare.com/client/v4/user/tokens/verify || true)"
     status="$(grep -oE '"status":"[a-z_]+"' <<<"$resp" | head -1 | cut -d'"' -f4)"
-    if [[ "$status" == "active" ]]; then ok "Cloudflare DNS token: active"; else bad "Cloudflare DNS token: ${status:-no response} — make a new 'Edit zone DNS' token"; fi
+    if [[ "$status" == "active" ]]; then ok "Cloudflare DNS token: active"
+    elif [[ -z "$status" ]]; then bad "Cloudflare DNS token: couldn't reach Cloudflare to check it — check your internet connection, then click Check again"
+    else bad "Cloudflare DNS token: not working ($status) — make a new one with the Edit zone DNS template and save it in the Domain step"; fi
   else
-    missing domain "Cloudflare DNS token: not saved yet"
+    missing domain "Cloudflare DNS token: not saved yet — save it in the Domain step"
   fi
+  local zone; zone="$(state_get domain.zoneId)"
+  if [[ "$zone" =~ ^[a-fA-F0-9]{32}$ ]]; then ok "Zone ID saved"
+  else missing domain "ShipKit hasn't found your domain on Cloudflare yet — open the Domain step and click Look again"; fi
 }
 
 check_railway() {
   if [[ -n "${RAILWAY_API_TOKEN:-}${RAILWAY_TOKEN:-}" ]]; then
-    bad "RAILWAY_API_TOKEN/RAILWAY_TOKEN is set — it overrides the Railway login. Remove it unless you meant it."
+    bad "A saved Railway token (RAILWAY_API_TOKEN/RAILWAY_TOKEN) is set on this Mac and overrides your Railway login — ask whoever set up this Mac to remove it from ~/.zshrc, then restart ShipKit"
   fi
-  if ! has railway; then missing railway "Railway tool not installed yet"; return; fi
+  if ! has railway; then missing railway "Railway tool not installed yet — install it in Set up your Mac"; return; fi
   local out
   if out="$(railway whoami 2>&1)"; then ok "Railway: $(head -1 <<<"$out")"
-  else missing railway "Railway: not connected yet"; fi
+  else missing railway "Railway: not connected yet — click Connect Railway"; fi
 }
 
 check_apple() {
   if [[ -z "${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}${ASC_KEY_PATH:-}" ]]; then
-    missing apple "App Store Connect key: not saved yet"; return
+    # No key yet: if the state says they are still waiting for access, that is the one line.
+    local owner approved invited; owner="$(state_get apple.owner)"; approved="$(state_get apple.approved)"; invited="$(state_get apple.invited)"
+    if (( ! HAVE_NODE )); then
+      missing apple "App Store Connect key: not saved yet — add it in the iPhone step"
+    elif [[ "$owner" == other && "$invited" != true ]]; then
+      missing apple "App Store Connect: the owner hasn't added you to their Apple team yet — nothing for you to do until they do"
+    elif [[ "$owner" == company && "$approved" != true && "$invited" != true ]]; then
+      missing apple "App Store Connect: your company's Apple account isn't ready yet — nothing for you to do until Apple approves it or someone there adds you to its Apple team"
+    elif [[ "$owner" != other && "$owner" != company && "$approved" != true ]]; then
+      missing apple "App Store Connect: Apple hasn't finished approving your developer account yet — nothing to do but wait for Apple's email"
+    else
+      missing apple "App Store Connect key: not saved yet — add it in the iPhone step"
+    fi
+    return
   fi
-  if (( ! HAVE_NODE )); then bad "App Store Connect: needs Node.js to verify"; return; fi
+  if (( ! HAVE_NODE )); then bad "App Store Connect: needs Node.js to check the key — install it in Set up your Mac"; return; fi
   local res code
   res="$(node "$HERE/verify_asc.mjs" 2>&1)"; code=$?
   case "$res" in
     OK*)       ok "App Store Connect key works";;
-    MISSING*)  bad "App Store Connect: ${res#MISSING } (save the Issuer ID and the key file)";;
-    HTTP\ 401) bad "App Store Connect: Apple rejected the key — check the Issuer ID (Team Keys tab) or make a new key";;
-    HTTP\ 403) bad "App Store Connect: the key's access is too low; make one with App Manager or Admin";;
-    NETWORK*)  bad "App Store Connect: couldn't reach Apple — check the internet connection";;
-    *)         bad "App Store Connect: $res (exit $code)";;
+    MISSING*)  bad "App Store Connect: some details are missing — add the Issuer ID and the key file in the iPhone step";;
+    HTTP\ 401) bad "App Store Connect: Apple rejected the key — check the Issuer ID (Team Keys tab) in the iPhone step, or make a new key";;
+    HTTP\ 403) bad "App Store Connect: the key's access is too low — make a new one with App Manager or Admin access and add it in the iPhone step";;
+    NETWORK*)  bad "App Store Connect: couldn't reach Apple — check your internet connection, then click Check again";;
+    *)         bad "App Store Connect: couldn't check the key — click Check again; if it keeps happening, use Copy diagnostics in Help";;
   esac
   local kp="${ASC_KEY_PATH:-}"; kp="${kp/#\~/$HOME}"
   if [[ -n "$kp" && -f "$kp" ]]; then
     local m; m="$(file_mode "$kp")"
-    [[ "$m" == "600" || "$m" == "400" ]] || bad "Key file permissions are $m — run: chmod 600 \"$kp\""
+    [[ "$m" == "600" || "$m" == "400" ]] || bad "App Store Connect key file can be read by others — add the key file again in the iPhone step"
   fi
 }
 
 check_expo() {
-  if ! has eas; then missing expo "Expo tool not installed yet"; return; fi
+  if ! has eas; then missing expo "Expo tool not installed yet — install it in Set up your Mac"; return; fi
   local out
   if out="$(eas whoami 2>&1)" && ! grep -qi "not logged in" <<<"$out"; then ok "Expo: logged in as $(head -1 <<<"$out")"
-  else missing expo "Expo: not connected yet"; fi
+  else missing expo "Expo: not connected yet — click Connect Expo"; fi
 }
 
 check_xcode() {
   if has xcodebuild && xcodebuild -version >/dev/null 2>&1; then ok "$(xcodebuild -version | head -1)"
-  elif [[ -d /Applications/Xcode.app ]]; then bad "Xcode is installed but not chosen yet: open Xcode → Settings → Locations → Command Line Tools → pick Xcode"
-  else missing xcode "Xcode: not installed yet"; fi
+  elif [[ -d /Applications/Xcode.app ]]; then bad "Xcode is installed but not chosen yet — open Xcode → Settings → Locations → Command Line Tools and pick Xcode"
+  else missing xcode "Xcode: not installed yet — click Open Xcode in the App Store in the iPhone step"; fi
 }
 
 check_memory() {
   if [[ -f "$SECRETS" ]]; then
     local m; m="$(file_mode "$SECRETS")"
-    if [[ "$m" == "600" ]]; then ok "Secrets file is private"; else bad "Secrets file permissions are $m — run: chmod 600 $SECRETS"; fi
+    if [[ "$m" == "600" ]]; then ok "Secrets file is private"; else bad "Secrets file can be read by others — save any token again in ShipKit to make it private"; fi
   fi
   if [[ -f "$CFG/build-stack.md" ]]; then ok "Summary for Claude written"; else skip "Summary for Claude not written yet"; fi
   if grep -q '<!-- ai-builder:start -->' "$HOME/.claude/CLAUDE.md" 2>/dev/null; then ok "Saved in Claude's memory"; else skip "Not saved in Claude's memory yet"; fi
