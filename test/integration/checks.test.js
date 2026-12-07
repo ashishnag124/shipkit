@@ -59,7 +59,7 @@ test('parseMacStatus reads "<id> <state> <detail>" lines', () => {
 
 test('macStatus parses mac_setup.sh status into the expected keys', async () => {
   const s = await macStatus({ env: testEnv(home) });
-  const keys = ['clt', 'homebrew', 'git', 'gh', 'node', 'python3', 'uv', 'jq', 'wrangler', 'watchman', 'pod', 'eas', 'railway', 'xcode'];
+  const keys = ['clt', 'homebrew', 'git', 'gh', 'node', 'python3', 'uv', 'jq', 'wrangler', 'watchman', 'pod', 'eas', 'railway', 'xcode', 'claude', 'shellenv'];
   assert.deepEqual(Object.keys(s).sort(), [...keys].sort());
   for (const k of ['clt', 'git', 'gh', 'node', 'python3', 'uv', 'jq', 'wrangler', 'watchman', 'pod', 'eas', 'railway']) assert.equal(s[k], 'ok', k);
   // Real Homebrew and /Applications/Xcode.app on this Mac decide these two.

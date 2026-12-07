@@ -9,6 +9,10 @@
 #   mac_setup.sh shellenv          make Homebrew + ~/.local/bin available in new Terminal windows
 #   mac_setup.sh tools [ios] [railway]   brew install the toolkit + npm global CLIs (no password)
 #   mac_setup.sh xcode             open Xcode's page in the Mac App Store
+#   mac_setup.sh claude            install Claude Code with Anthropic's official installer
+#
+# `tools` prints "progress <done> <total> <id>" before each item and "progress <total> <total> -"
+# at the end, so the app can show "Installing Python… 4 of 9".
 #
 # Toolkit: git, GitHub CLI (gh), Node.js, Python 3 + uv, jq, Cloudflare wrangler;
 #   iPhone: Xcode, watchman, CocoaPods, Expo eas-cli;  Railway: railway CLI.
@@ -46,6 +50,8 @@ status() {
     if xcodebuild -version >/dev/null 2>&1; then line xcode ok "$(xcodebuild -version | head -1)"
     else line xcode not-selected "installed; choose it in Xcode → Settings → Locations → Command Line Tools"; fi
   else line xcode missing; fi
+  if has claude; then line claude ok "$(command -v claude)"; else line claude missing; fi
+  if grep -q 'ai-builder: local tools' "$HOME/.zprofile" 2>/dev/null; then line shellenv ok "$HOME/.zprofile"; else line shellenv missing; fi
 }
 
 bootstrap() {  # Node into ~/.local so the setup window can start. No password.
@@ -108,17 +114,20 @@ tools() {  # args: ios railway
   [[ "$want" == *" ios "* ]] && { formulae+=(watchman cocoapods); npmpk+=(eas-cli); }
   [[ "$want" == *" railway "* ]] && formulae+=(railway)
   export HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-  local f
+  local f n=0 total=$(( ${#formulae[@]} + ${#npmpk[@]} ))
   for f in "${formulae[@]}"; do
+    line progress "$n $total" "$f"; n=$((n+1))
     if "$BREW" list --formula "$f" >/dev/null 2>&1; then line "$f" ok "already installed"; continue; fi
     line "$f" installing
     if "$BREW" install --quiet "$f" >"$TMP/brew.log" 2>&1; then line "$f" ok; else line "$f" fail "$(tail -1 "$TMP/brew.log")"; rc=1; fi
   done
   local NPM; NPM="$(dirname "$BREW")/npm"; [[ -x "$NPM" ]] || NPM="$(command -v npm)"
   for f in "${npmpk[@]}"; do
+    line progress "$n $total" "$f"; n=$((n+1))
     line "$f" installing
     if "$NPM" install -g --no-fund --no-audit --loglevel=error "$f" >"$TMP/npm.log" 2>&1; then line "$f" ok; else line "$f" fail "$(tail -1 "$TMP/npm.log")"; rc=1; fi
   done
+  line progress "$total $total" -
   return $rc
 }
 
@@ -128,8 +137,18 @@ xcode() {
   line xcode started "App Store opened: click Get / Install. About an hour."
 }
 
+# Official installer from https://code.claude.com/docs/en/setup (checked 2026-12-06):
+#   curl -fsSL https://claude.ai/install.sh | bash
+# Downloaded to a file first so a failed download never runs half a script.
+install_claude() {  # not named claude(): `command -v claude` would find the function
+  if has claude; then line claude ok "$(command -v claude)"; return 0; fi
+  curl -fsSL -o "$TMP/claude-install.sh" "https://claude.ai/install.sh" || { line claude fail "download failed"; return 1; }
+  if bash "$TMP/claude-install.sh"; then line claude ok; else line claude fail "installer failed"; return 1; fi
+}
+
 cmd="${1:-status}"; shift || true
 case "$cmd" in
   status|bootstrap|clt|homebrew|shellenv|tools|xcode) "$cmd" "$@" ;;
-  *) echo "usage: mac_setup.sh status|bootstrap|clt|homebrew|shellenv|tools [ios] [railway]|xcode" >&2; exit 2 ;;
+  claude) install_claude ;;
+  *) echo "usage: mac_setup.sh status|bootstrap|clt|homebrew|shellenv|tools [ios] [railway]|xcode|claude" >&2; exit 2 ;;
 esac

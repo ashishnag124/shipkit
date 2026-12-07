@@ -1,0 +1,50 @@
+/* Styles only the account steps use (github, cloudflare, domain, railway, iphone).
+   Colours fall back to plain values if the shell's variables aren't defined. */
+
+.sk-part {
+  margin: 1.5rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line, #e3e3e8);
+}
+.sk-part:first-child { border-top: 0; padding-top: 0; }
+.sk-part-title { margin: 0 0 .5rem; font-size: 1.1rem; }
+.sk-done-mark { color: var(--ok, #1f8a4c); }
+.sk-part-done .sk-part-title { color: var(--muted, #5b5b66); }
+
+.sk-muted { color: var(--muted, #5b5b66); font-size: .95em; }
+.sk-hidden { display: none; }
+
+.sk-async, .sk-check { margin: .75rem 0; }
+.sk-async-out:empty, .sk-check-result:empty { display: none; }
+.sk-async-out, .sk-check-result { margin-top: .5rem; }
+
+.sk-terminal { margin: .5rem 0; }
+
+.sk-mini { margin: .5rem 0; }
+.sk-mini > summary { cursor: pointer; color: var(--link, #0a58ca); }
+
+/* Snapshot / compare tables: scroll sideways inside themselves on narrow windows. */
+.sk-table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: .75rem 0;
+  font-size: .9rem;
+}
+.sk-table th, .sk-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: .4rem .6rem;
+  border-bottom: 1px solid var(--line, #e3e3e8);
+}
+.sk-table small { color: var(--muted, #5b5b66); word-break: break-all; }
+.sk-values {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .82rem;
+  max-width: 22rem;
+}
+.sk-r-bad td:last-child { color: var(--warn, #9a5b00); font-weight: 600; }
+.sk-r-ok td:last-child { color: var(--ok, #1f8a4c); }

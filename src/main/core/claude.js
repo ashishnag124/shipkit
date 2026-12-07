@@ -1,5 +1,7 @@
 // Claude Code settings: opt-in allow rules so Claude can run the read-only checks
-// without asking. Rule syntax is unverified against current Claude Code docs.
+// without asking. Rule syntax checked 2026-12-06 against
+// https://code.claude.com/docs/en/permissions: `Bash(cmd:*)` is a documented equivalent of
+// `Bash(cmd *)` (prefix match; also matches the bare command); a rule without `*` is exact.
 import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 

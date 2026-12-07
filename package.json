@@ -6,21 +6,31 @@
   "license": "MIT",
   "author": "ashishnag124",
   "homepage": "https://github.com/ashishnag124/shipkit",
-  "repository": { "type": "git", "url": "git+https://github.com/ashishnag124/shipkit.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ashishnag124/shipkit.git"
+  },
   "private": true,
   "type": "module",
   "main": "src/main/main.js",
   "scripts": {
     "dev": "electron .",
+    "devserver": "node src/main/devserver.js",
+    "devserver:mock": "SHIPKIT_MOCK=1 node src/main/devserver.js --temp-home",
     "lint": "eslint .",
-    "test": "node --test",
+    "test": "node --test \"test/unit/**/*.test.js\" \"test/integration/**/*.test.js\" \"test/security/**/*.test.js\"",
+    "e2e": "playwright test",
     "dist": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --publish never"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "eslint": "^10.16.0",
     "globals": "^17.15.0"
+  },
+  "dependencies": {
+    "electron-log": "^5.4.4"
   }
 }
