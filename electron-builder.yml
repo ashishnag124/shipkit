@@ -10,9 +10,35 @@ mac:
       arch: [arm64, x64]
     - target: zip # required for auto-update
       arch: [arm64, x64]
-  hardenedRuntime: true
-  gatekeeperAssess: false
+
+  # Signing. Developer ID Application certificate from CSC_LINK / CSC_KEY_PASSWORD (release.yml);
+  # local `npm run dist` sets CSC_IDENTITY_AUTO_DISCOVERY=false and stays unsigned.
+  # release.yml adds -c.forceCodeSigning=true so a missing certificate fails the build.
+  hardenedRuntime: true # required for notarization; no App Sandbox (ShipKit runs installers and CLIs)
+  gatekeeperAssess: false # release.yml checks the finished app with spctl/stapler instead
+  # One minimal file for the app and every helper (otherwise helpers get electron-builder's
+  # permissive default template). Each entitlement is explained inside the file.
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Notarization: no `notarize` key on purpose. electron-builder 26.x notarizes (and staples)
+  # whenever APPLE_API_KEY (path to the .p8), APPLE_API_KEY_ID and APPLE_API_ISSUER are set,
+  # and skips with a warning when they are not; release.yml refuses to build without them.
+  #
+  # Fuses: none flipped. Electron's RunAsNode fuse is on by default and must stay on, because
+  # the app runs its own binary with ELECTRON_RUN_AS_NODE=1 to execute the bundled .mjs scripts.
+
+  # Used by the zips (dmg has its own name below). Zip names must contain "arm64" for Apple
+  # Silicon and must not for Intel: electron-updater picks the update zip by that substring.
+  artifactName: ShipKit-${version}-${arch}-update.${ext}
+dmg:
+  # release.yml renames these on the draft release to ShipKit-Apple-Silicon.dmg / ShipKit-Intel.dmg,
+  # so "releases/latest/download/<name>" links never change. Kept out of latest-mac.yml so the
+  # rename cannot affect auto-update (updates only use the zips).
+  artifactName: ShipKit-${version}-${arch}.dmg
+  writeUpdateInfo: false
+
 publish:
   provider: github
   owner: ashishnag124
   repo: shipkit
+  releaseType: draft # the owner checks the build on a real Mac, then clicks Publish (docs/RELEASING.md)

@@ -1,0 +1,134 @@
+name: Release
+
+# Tag push v* -> build arm64 + x64, sign (Developer ID), notarize, staple, upload to a DRAFT
+# GitHub release, verify, rename the DMGs. The owner then tests and clicks Publish
+# (docs/RELEASING.md). Nothing reaches users or auto-update until that click.
+
+on:
+  push:
+    tags: ['v*']
+
+# One release at a time; never cancel a half-uploaded release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: macos-26 # arm64; builds the x64 app too (no native modules)
+    timeout-minutes: 60
+    permissions:
+      contents: write # create the draft release and upload assets
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Tag must match package.json version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version (expected tag v$version)."
+            exit 1
+          fi
+
+      - name: Signing and notarization secrets must be present
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          missing=0
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_BASE64 APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set. See docs/RELEASING.md. Refusing to build an unsigned or unnotarized release."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      # No npm cache here on purpose: a release build should not restore caches written by other runs.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+      - name: Build, sign, notarize, staple, upload to draft release
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # electron-builder 26.x passes APPLE_API_KEY to notarytool as a file path.
+          export APPLE_API_KEY="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          ( umask 077; printf '%s' "$APPLE_API_KEY_BASE64" | base64 --decode > "$APPLE_API_KEY" )
+          unset APPLE_API_KEY_BASE64
+          # forceCodeSigning: fail instead of producing an unsigned app if the certificate is unusable.
+          npx electron-builder --mac --publish always -c.forceCodeSigning=true
+
+      - name: Remove notarization key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+
+      - name: Verify signature, notarization and stapled ticket
+        run: |
+          set -euo pipefail
+          check_app() {
+            app="$1"
+            echo "== $app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            info="$(codesign -dv --verbose=2 "$app" 2>&1)"
+            grep -E '^(Authority|TeamIdentifier|Runtime Version)' <<<"$info"
+            grep -q '^Authority=Developer ID Application' <<<"$info" || { echo "::error::$app is not signed with a Developer ID Application certificate"; exit 1; }
+            grep -q 'flags=.*runtime' <<<"$info" || { echo "::error::$app is not signed with the hardened runtime"; exit 1; }
+            out="$(spctl -a -vv -t exec "$app" 2>&1)" || { echo "$out"; echo "::error::Gatekeeper rejected $app"; exit 1; }
+            echo "$out"
+            grep -q 'source=Notarized Developer ID' <<<"$out" || { echo "::error::$app is not accepted by Gatekeeper as Notarized Developer ID"; exit 1; }
+            xcrun stapler validate "$app"
+          }
+          # The apps electron-builder packaged into the DMGs ...
+          check_app dist/mac-arm64/ShipKit.app
+          check_app dist/mac/ShipKit.app
+          # ... and the apps inside the update zips that auto-update installs.
+          for zip in dist/ShipKit-*-update.zip; do
+            dir="$(mktemp -d)"
+            ditto -x -k "$zip" "$dir"
+            check_app "$dir/ShipKit.app"
+          done
+
+      - name: Give the DMGs names that say which Mac they are for
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Drafts are only visible through the list endpoint, not by tag.
+          ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id")"
+          release_id="${ids%%$'\n'*}"
+          [ -n "$release_id" ] || { echo "::error::No release found for $GITHUB_REF_NAME"; exit 1; }
+          assets="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '.[] | "\(.id) \(.name)"')"
+          while read -r id name; do
+            case "$name" in
+              *-arm64.dmg) new=ShipKit-Apple-Silicon.dmg ;;
+              *-x64.dmg) new=ShipKit-Intel.dmg ;;
+              *) continue ;;
+            esac
+            echo "$name -> $new"
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$id" -f name="$new" > /dev/null
+          done <<<"$assets"
+          names="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '.[].name')"
+          echo "$names"
+          for want in ShipKit-Apple-Silicon.dmg ShipKit-Intel.dmg latest-mac.yml; do
+            grep -qx "$want" <<<"$names" || { echo "::error::Release is missing $want"; exit 1; }
+          done
