@@ -39,7 +39,7 @@ test('a correct call works', async () => {
 test('missing or wrong token is refused', async () => {
   assert.equal((await send({ headers: json, body: viewGet })).status, 403);
   assert.equal((await send({ headers: { ...json, 'X-ShipKit-Token': 'nope' }, body: viewGet })).status, 403);
-  assert.equal((await send({ headers: { ...json, 'X-ShipKit-Token': dev.token.slice(0, -1) + '0' }, body: viewGet })).status, 403);
+  assert.equal((await send({ headers: { ...json, 'X-ShipKit-Token': dev.token.slice(0, -1) + (dev.token.endsWith('0') ? '1' : '0') }, body: viewGet })).status, 403);
   // The cookie alone is not enough for the API.
   assert.equal((await send({ headers: { ...json, Cookie: `shipkit_t=${dev.token}` }, body: viewGet })).status, 403);
 });
