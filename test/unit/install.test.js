@@ -47,3 +47,12 @@ test('accepts explicit from/to', () => {
   assert.deepEqual(installScripts({ from, to }).sort(), ['a.sh', 'b.mjs']);
   assert.deepEqual(readdirSync(to).sort(), ['a.sh', 'b.mjs']);
 });
+
+test('installSkill copies the thin skill to ~/.claude/skills/shipkit/SKILL.md inside HOME', async () => {
+  const { installSkill } = await import('../../src/main/core/install.js');
+  const from = fileURLToPath(new URL('../../resources/claude/SKILL.md', import.meta.url));
+  const to = installSkill({ from });
+  assert.equal(to, join(home, '.claude', 'skills', 'shipkit', 'SKILL.md'));
+  assert.equal(readFileSync(to, 'utf8'), readFileSync(from, 'utf8'));
+  assert.deepEqual(readdirSync(join(home, '.claude', 'skills', 'shipkit')), ['SKILL.md']);
+});

@@ -85,9 +85,15 @@ test('external links: only the exact saved test page, never the rest of workers.
 });
 
 test('first deploy without a workers.dev subdomain: plain words, no jargon', () => {
-  const r = deployReason('You can either deploy your worker to one or more routes by specifying them in your wrangler.jsonc file, or register a workers.dev subdomain here:\nhttps://dash.cloudflare.com/abc/workers/onboarding');
-  assert.match(r, /free web address/);
-  assert.match(r, /Try again/);
+  const steps = deployReason('You can either deploy your worker to one or more routes by specifying them in your wrangler.jsonc file, or register a workers.dev subdomain here:\nhttps://dash.cloudflare.com/abc/workers/onboarding');
+  // What happened, then short steps: open Cloudflare first, Try again last.
+  assert.ok(Array.isArray(steps) && steps.length >= 3);
+  assert.match(steps[0], /free web address/);
+  assert.match(steps[1], /Open Cloudflare/);
+  assert.match(steps.at(-1), /Try again/);
+  const r = steps.join('\n');
+  assert.match(r, /Workers & Pages/);
+  assert.match(r, /subdomain/);
   assert.doesNotMatch(r, /\bdeploy|\bCLI\b|\brepo\b|Worker\b/);
   assert.match(deployReason('could not resolve host'), /internet/);
 });
@@ -113,7 +119,8 @@ test('failure (mock fail-logins): no URL saved, plain reason, link stays blocked
   await api.call('testPage.start', {});
   const job = await settle(api);
   assert.equal(job.state, 'failed');
-  assert.match(job.reason, /free web address/);
+  assert.ok(Array.isArray(job.reason)); // the steps reach the page as steps
+  assert.match(job.reason[0], /free web address/);
   assert.equal(job.url, 'https://dash.cloudflare.com/mock-account/workers/onboarding');
   assert.equal(savedUrl() ?? null, null);
   await assert.rejects(api.call('external.open', { url: 'https://shipkit-test-page.example-name.workers.dev' }), /short list/);

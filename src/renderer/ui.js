@@ -82,10 +82,11 @@ export function onlyNew(...children) {
   return cfg.level === 'new' ? h('div', { class: 'sk-only-new' }, ...children) : document.createTextNode('');
 }
 
-// kind: info | money | warning | success | pending. If the first child is a string and more
-// children follow, it is shown as the callout's bold title.
-// attention = amber "needs you" (a failure that isn't loading and isn't an alarm).
-const CALLOUT_ICON = { info: 'ℹ︎', money: '$', warning: '!', success: '✓', pending: '…', attention: '!' };
+// kind: info | money | wait | warning | success | pending | attention. If the first child is a
+// string and more children follow, it is shown as the callout's bold title.
+// info, money and wait share one calm look; success is green (a real ✓ only); pending and
+// attention are amber "not working yet"; warning is red (errors and real danger).
+const CALLOUT_ICON = { info: 'ℹ︎', money: '$', wait: '…', warning: '!', success: '✓', pending: '…', attention: '!' };
 export function callout(kind, ...children) {
   const k = CALLOUT_ICON[kind] ? kind : 'info';
   let title = null;
@@ -275,7 +276,7 @@ export async function openExternal(url) {
 // Where the "opens in your browser" line goes: its own line under the list item, paragraph or
 // callout the link sits in — never inside the sentence.
 function noteLineFor(el) {
-  const block = el.closest('li, p, .sk-callout-body, .sk-field, td') || el.parentElement;
+  const block = el.closest('li, p, .sk-row, .sk-callout-body, .sk-field, td') || el.parentElement;
   if (!block) return null;
   const line = h('div', { class: 'sk-browser-line' }, h('span', { class: 'sk-browser-note' }, BROWSER_NOTE));
   const inList = block.tagName === 'LI' || block.classList.contains('sk-callout-body') || block.tagName === 'TD';
@@ -288,7 +289,7 @@ function noteLineFor(el) {
 function placeBrowserNote() {
   const root = document.getElementById('step-body');
   if (!root || root.querySelector('.sk-browser-line')) return;
-  const links = [...root.querySelectorAll('.sk-external > .sk-link')];
+  const links = [...root.querySelectorAll('.sk-external > button')];
   const first = links.find((b) => !b.closest('details:not([open])'));
   if (first) noteLineFor(first);
 }
@@ -300,8 +301,9 @@ function scheduleBrowserNote() {
   setTimeout(() => { notePending = false; placeBrowserNote(); }, 0);
 }
 
-export function externalLink(label, url) {
-  const btn = h('button', { type: 'button', class: 'sk-link', title: BROWSER_NOTE }, label, h('span', { class: 'sk-ext', 'aria-hidden': 'true' }, ' ↗'));
+// opts.kind ('primary' | 'secondary') shows it as a button instead of a link.
+export function externalLink(label, url, opts = {}) {
+  const btn = h('button', { type: 'button', class: opts.kind ? `sk-btn sk-btn-${opts.kind}` : 'sk-link', title: BROWSER_NOTE }, label, h('span', { class: 'sk-ext', 'aria-hidden': 'true' }, ' ↗'));
   btn.addEventListener('click', async () => {
     try { await openExternal(url); } catch (err) { cfg.onError(err); }
   });
@@ -352,6 +354,9 @@ export function diagnosticsButton(label = 'Copy diagnostics', opts = {}) {
 //   onUpdate  (job) => void, called on every job update (e.g. to refresh a checklist alongside)
 //   bigCode   show a one-time login code huge, with "Copy code & open <site>"
 //   small     show the start button as a small secondary button (e.g. "Retry this part")
+//   failAction (job) => node|null: the first thing to do after this failure (e.g. "Open
+//             Cloudflare"), shown as the main button in the failure box; Try again is then secondary.
+// job.reason may be a string, or an array: [what happened, ...numbered steps to fix it].
 // While a login job (key login-…) waits in the browser, "Open the page again" reopens the
 // page it printed, through the same allowlisted external.open as every other link.
 // Re-rendering is safe: a new panel picks up a running job via job.get. A failed job shows one
@@ -360,7 +365,7 @@ export function diagnosticsButton(label = 'Copy diagnostics', opts = {}) {
 const codesShown = new Set();
 const failures = new Map(); // job key → failures seen in this visit
 export function newVisit() { failures.clear(); }
-export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = false, disabled = false, small = false }) {
+export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = false, disabled = false, small = false, failAction = null }) {
   const L = {
     start: 'Start', running: 'Working on it…', done: 'Done', failed: 'That didn’t finish.',
     retry: 'Try again', site: 'the website', cancel: 'Stop', progress: 'Installing',
@@ -454,17 +459,20 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
       root.replaceChildren(L.done ? h('div', { class: 'sk-job-done' }, h('span', { 'aria-hidden': 'true' }, '✓ '), L.done) : '');
     } else if (s === 'failed') {
       const tail = Array.isArray(job.tail) ? job.tail.join('\n') : (job.tail || '');
-      const retry = button(L.retry, () => run({ restart: true }), { kind: small ? 'secondary' : 'primary' });
+      const first = failAction ? failAction(job) : null;
+      const retry = button(L.retry, () => run({ restart: true }), { kind: small || first ? 'secondary' : 'primary' });
       retry.dataset.focusKey = 'retry';
       const times = Math.max(failures.get(key) || 0, job.failures || 0);
+      const reason = job.reason || job.error || JOB_FAILED;
+      // The box holds the reason and the buttons that act on it; extra help follows below it.
       root.replaceChildren(
         callout('attention', L.failed,
-          para(job.reason || job.error || JOB_FAILED),
+          Array.isArray(reason) ? [para(reason[0]), reason.length > 1 ? steps(reason.slice(1)) : null] : para(reason),
           L.causes ? para(`This can happen when ${String(L.causes).replace(/\.$/, '')}.`) : null,
           L.unchanged ? para(L.unchanged) : null,
+          h('div', { class: 'sk-row' }, first, retry),
           times >= 2 && L.stuck ? para(h('b', null, L.stuck)) : null,
           times >= 2 && L.stuck ? h('div', { class: 'sk-row' }, diagnosticsButton()) : null),
-        h('div', { class: 'sk-row' }, retry),
         details('Details for a helper', { open: false },
           tail ? h('pre', { class: 'sk-pre' }, tail) : para('No extra details were recorded.'),
           para({ class: 'sk-hint' }, 'Copy diagnostics puts these details (no passwords or keys) on the clipboard, ready to paste into a message.'),

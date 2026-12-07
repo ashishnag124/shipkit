@@ -59,7 +59,7 @@ function ownerEnroll(ctx, s, owner) {
     h('div', { class: 'owner-text' },
       h('div', { class: 'owner-text-head' }, h('strong', null, 'Text this to the owner'), copyButton(msg, 'Copy message')),
       h('pre', { class: 'owner-text-body' }, msg)),
-    callout('pending', 'This can take a couple of weeks',
+    callout('wait', 'This can take a couple of weeks',
       para(`Mostly waiting for the D-U-N-S number and Apple’s approval. Everything else in ShipKit can be finished meanwhile. When ${biz} has added you, come back to the iPhone step.`)),
   ];
 }

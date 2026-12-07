@@ -49,11 +49,19 @@ export function parseTestPageUrl(text) {
 }
 
 // Plain words for what went wrong. Patterns are from wrangler's source, not a real run. // VERIFY
+// Usually one string; for a fix the person does in steps, an array: [what happened, ...steps]
+// (the finish step shows the steps numbered, with Open Cloudflare as the main button).
 export function deployReason(text) {
   // First deploy on an account with no workers.dev subdomain: without a terminal wrangler
   // answers its own "register one now?" question with no and stops.
   if (/register a workers\.dev subdomain/i.test(text)) {
-    return 'Cloudflare needs one more thing first: a free web address for your account. Click Open Cloudflare below (or go to dash.cloudflare.com), in the menu on the left click Workers & Pages (it may be under Compute), and where it asks for a subdomain (the first part of that address), type a short name — your first name is fine — and save it. Then come back and click Try again.'; // VERIFY click path
+    return [ // VERIFY click path
+      'Cloudflare needs one more thing first: a free web address for your account.',
+      'Click Open Cloudflare (or go to dash.cloudflare.com).',
+      'In the menu on the left, click Workers & Pages (it may be under Compute).',
+      'Where it asks for a subdomain (the first part of that address), type a short name — for example your first name with a number after it — and save it.',
+      'Come back here and click Try again.',
+    ];
   }
   if (/CLOUDFLARE_API_TOKEN|not logged in|not authenticated|wrangler login/i.test(text)) {
     return 'Cloudflare isn’t connected on this Mac anymore. Go back to the Cloudflare step and click Connect Cloudflare, then come back and click Try again.';

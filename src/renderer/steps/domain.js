@@ -161,7 +161,7 @@ function nsCheckBlock(ctx, d) {
     result = callout('attention', `Not switched yet — ${reg || 'the company that holds your domain\'s name'} still has its own nameservers.`,
       para(`Do the ${reg ? `${reg} ` : ''}steps above and save the new nameservers there. Only after you've saved them can it take up to an hour for this check to see the change; you can carry on with the next step meanwhile.`));
   } else if (r && d.nsCheckedAt && !registrarStill(r)) {
-    result = callout('pending',
+    result = callout('wait',
       h('b', null, 'Not switched yet. Waiting for Cloudflare (usually under an hour, sometimes longer).'),
       h('p', null, 'You don\'t need to keep ShipKit open, and you can carry on with the other steps. When you come back to this step, ShipKit checks again by itself. Cloudflare also emails you when your domain is active.'),
       r.nameservers && r.nameservers.length ? h('p', { class: 'sk-muted' }, `Right now the internet still sees: ${r.nameservers.join(', ')}`) : '');
@@ -489,7 +489,7 @@ function renderMove(ctx, view, d, n) {
       h('div', { class: 'sk-row' },
         button('It arrived', async () => { await ctx.patch({ domain: { emailTested: true } }); ctx.rerender(); }, { kind: 'primary' }),
         button('It hasn\'t arrived', () => { ui.emailLate = true; ctx.rerender(); }, { kind: 'secondary' })),
-      ui.emailLate ? callout('pending', 'Give it up to an hour — the switch takes time to spread. Then try again. Still nothing? Click Compare again above and add anything missing in Cloudflare.') : '')));
+      ui.emailLate ? callout('wait', 'Give it up to an hour — the switch takes time to spread. Then try again. Still nothing? Click Compare again above and add anything missing in Cloudflare.') : '')));
   if (!d.emailTested) return out;
 
   out.push(part2(ctx, view, d, n), protectField(ctx, d));

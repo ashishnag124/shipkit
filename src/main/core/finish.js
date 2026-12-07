@@ -1,6 +1,7 @@
 // "Check everything and save": projects folder, every chosen check with --record,
 // then the memory files with only verified facts. No Electron imports.
 import { mkdirSync } from 'node:fs';
+import { installSkill } from './install.js';
 import { lookup } from 'node:dns/promises';
 import { resolve, sep } from 'node:path';
 import { HOME, dnsOnCloudflare, patchState, readState, services, isVerified, writeMemoryFiles } from '../../../resources/scripts/lib.mjs';
@@ -58,7 +59,7 @@ export function changesSince(before, list, connected, waiting) {
 }
 
 // runCheck(service) -> {ok, items}; it must record the result (recordVerified).
-export async function runFinish({ runCheck }, task) {
+export async function runFinish({ runCheck, skillFrom }, task) {
   const { verified: before = {}, lastCheckedAt: previousCheckedAt = null } = readState();
   const dir = projectsDir(readState());
   if (dir) mkdirSync(dir, { recursive: true, mode: 0o755 });
@@ -72,6 +73,7 @@ export async function runFinish({ runCheck }, task) {
   }
   task.progress(list.length, list.length, '');
   const files = writeMemoryFiles(readState());
+  if (skillFrom) files.push(installSkill({ from: skillFrom }));
   // Only main writes lastCheckedAt (patchStateFromUi drops it).
   const s = patchState({ status: { memory: 'done' }, lastCheckedAt: new Date().toISOString() });
   const connected = list.filter((k) => isVerified(s, k));

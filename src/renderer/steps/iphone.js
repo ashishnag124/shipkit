@@ -175,18 +175,18 @@ function waitingNote(ctx, view, ap) {
     ? para('You can close ShipKit — when you open it again, it brings you back here.')
     : para('Do Part 1 meanwhile. You can close ShipKit — when you open it again, it brings you back here.');
   if (g === 'other') {
-    return callout('pending', 'Waiting for the owner.',
+    return callout('wait', 'Waiting for the owner.',
       para(`The owner signs the business up with Apple ($99 a year; a business first needs a free D-U-N-S number, which can take ${dunsWait()}). Then they add you to their team, and you accept Apple's email invitation.`), // VERIFY
       textBox('Text this to the owner', ownerText(view)),
       meanwhile);
   }
   if (g === 'company') {
-    return callout('pending', 'Waiting for Apple to approve the company.',
+    return callout('wait', 'Waiting for Apple to approve the company.',
       para(`Apple needs the company's free D-U-N-S number first, which can take ${dunsWait()}, then usually up to 2 days to approve.`), // VERIFY
       textBox('If someone else at the company signed it up, text them this', ownerText(view)),
       meanwhile);
   }
-  return callout('pending', 'Waiting for Apple (usually up to 2 days).', // VERIFY
+  return callout('wait', 'Waiting for Apple (usually up to 2 days).', // VERIFY
     meanwhile,
     h('p', null, 'Haven\'t started Apple\'s sign-up yet? ', button('Start it now', () => ctx.goto('waits'), { kind: 'link' })));
 }

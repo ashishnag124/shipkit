@@ -114,7 +114,7 @@ function buildList(ctx, status) {
       })));
     }
     if (p.id === 'homebrew' && !p.ok && intelBrew) body.push(intelSteps());
-    if (now) body.push(para({ class: 'mac-now' }, (allJob.waitingOn ? 'Your turn — see the yellow box above.' : 'Working on this now…')));
+    if (now) body.push(para({ class: 'mac-now' }, (allJob.waitingOn ? 'Your turn — see “Waiting for you” above.' : 'Working on this now…')));
     if (attention && !(p.id === 'homebrew' && intelBrew)) {
       body.push(jobPanel({
         key: `mac-${r.action}`, start: () => ctx.call('mac.start', { action: r.action }), onDone: refresh, small: true,
