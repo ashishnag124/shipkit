@@ -368,7 +368,7 @@ export function renderProfile(s) {
 
   if (pending.length) {
     L.push("## Not set up yet — don't assume these work");
-    for (const k of pending) L.push(`- ${NAMES[k] || k}${s.verified && s.verified[k] ? ` (last check failed ${String(s.verified[k].at || "").slice(0, 10)})` : " (never checked)"}`);
+    for (const k of pending) L.push(`- ${NAMES[k] || k}${s.verified && s.verified[k] ? ` (last check failed ${localDay(s.verified[k].at)})` : " (never checked)"}`);
     L.push("- To finish: `open -a ShipKit` opens ShipKit where they left off.", "");
   }
 
@@ -395,6 +395,8 @@ export function renderProfile(s) {
 }
 const CREDENTIAL_NAMES = ["CLOUDFLARE_DNS_API_TOKEN", "RESEND_API_KEY", "ANTHROPIC_API_KEY"];
 
+// Same local-date format as the "Connected (checked …)" heading.
+function localDay(iso) { const t = new Date(iso); return isNaN(t) ? "" : t.toLocaleDateString("en-CA"); }
 function addDays(iso, n) { const t = new Date(iso); if (isNaN(t)) return iso; t.setDate(t.getDate() + n); return t.toISOString().slice(0, 10); }
 function slug(x) { return String(x).toLowerCase().replace(/[^a-z0-9]+/g, "") || "me"; }
 

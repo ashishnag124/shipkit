@@ -1,4 +1,6 @@
-// Runs sandboxed. Exposes the minimal API the renderer may use; IPC methods are added in M2.
-const { contextBridge } = require('electron');
+// Runs sandboxed. Exposes exactly one function to the page: shipkit.call(name, args).
+const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('shipkit', {});
+contextBridge.exposeInMainWorld('shipkit', {
+  call: (name, args) => ipcRenderer.invoke('shipkit:call', String(name), args === undefined ? {} : args),
+});

@@ -6,3 +6,6 @@ dist/
 .env.*
 *.p8
 *.p12
+.claude/
+test-results/
+playwright-report/

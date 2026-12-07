@@ -28,3 +28,30 @@ Calls made while building ShipKit that weren't already fixed in `HANDOFF.md` §2
 - **`settings.json` allow rules:** merge only adds, never removes or reorders; refuses to touch a file that isn't valid JSON. **Unverified:** the exact rule syntax against current Claude Code docs (check before M2 ships the opt-in).
 - **Open, needs a real check:** the Homebrew `.pkg` check only proves the file is signed, not that Homebrew signed it. Homebrew's Team ID is not published in its docs or release workflow (it is a CI secret), so it has to be read from a real download and confirmed (MAC-TEST item).
 - **Known wording issues left for the M2 UI rebuild:** the "Claude app: paste the 'Defaults' section" hint refers to a section that doesn't exist; with no merge policy chosen the profile tells Claude to merge PRs itself.
+
+## M2 — the app (2026-12-06)
+
+- **One method table** (`src/main/api.js`) served over a single IPC channel in Electron and over a token-protected localhost server in dev (`npm run devserver`). Contract in `docs/API.md`. IPC only answers the app's own top-level page.
+- **Dev server and mock never ship**: excluded from the packaged `files`, never imported by `main.js`, and the dev server refuses to start without an explicit temp `HOME` (or `--real-home`). Checked: neither file is in the built `app.asar`.
+- **Mock mode replaces only the edges** (installers, logins, check results, whois/dig, file picker) and keeps the real state, secrets and profile code, so honest-status behaviour is what gets tested. A mock check passes only after its mock login succeeded.
+- **Job output is redacted line by line before it is stored**; a partial line is held for 300 ms. A token split across output chunks is never shown.
+- **Errors shown to the person** are our own plain messages; anything unexpected is logged (redacted) and replaced with a generic message plus "Copy diagnostics".
+- **Step status is owned by the shell.** A step gets ✓ only when its check passes (`status.<id> = done`); "Finish this later" stores `pending`. A step's `service` may be one service, a list, or a function of the view (the iPhone step checks apple, expo and xcode together).
+- **Comfort level changes the UI:** "Explain everything" shows definitions inline, the glossary, and open "Having trouble?" blocks; "I'm comfortable" turns them into tooltips / collapsed blocks. Raw file paths show only for "comfortable".
+- **One time estimate**, summed from each remaining step's minutes, shown the same everywhere.
+- **Domain, "move carefully":** the switch button appears only when every email row matches and no website row is still proxied, behind an explicit confirmation that also offers "Keep my domain as it is instead".
+- **Domain, "Don't touch it":** still runs the `domain` check, which for this path passes when the name and the keep-as-is choice are saved; the note is always written to memory.
+- **Claude Code install** (`mac_setup.sh claude`): downloads the official installer script to a temp file, then runs it (never a partial download). **Verified 2026-12-06** at https://code.claude.com/docs/en/setup: `curl -fsSL https://claude.ai/install.sh | bash` is the recommended macOS install.
+- **Allow rules verified 2026-12-06** at https://code.claude.com/docs/en/permissions: `Bash(cmd:*)` is a prefix match; file shape `{"permissions":{"allow":[...]}}`.
+- **To re-verify before release** (taken from the legacy references, not re-checked against the live sites): every click path at GitHub, Cloudflare, GoDaddy, Squarespace, Namecheap, Porkbun, Railway, Apple and Expo, and every price in `src/renderer/copy.js` (marked `VERIFY`).
+
+## M3 — release pipeline (2026-12-06, not yet run with real secrets)
+
+- **Releases are created as drafts.** The owner tests on a real Mac, then clicks Publish; auto-update ignores drafts.
+- **Download names:** the workflow renames the DMGs to `ShipKit-Apple-Silicon.dmg` and `ShipKit-Intel.dmg` (no version) so `releases/latest/download/…` links never change. Update zips keep `arm64` in the name because electron-updater selects on it.
+- **Entitlements:** only `com.apple.security.cs.allow-jit`, for the app and helpers. Consequence: a native module signed by someone else would not load (we have none).
+- **Fuses unchanged**; RunAsNode must stay on for the bundled-Node shim. Checked on an unsigned packaged build: the shim runs the app binary as Node.
+- **The workflow refuses to publish unsigned**: forced code signing, a secrets check that names what is missing, and a verify step (`codesign`, `spctl`, `stapler`).
+- **Notarization key:** a dedicated Team key; role per `docs/RELEASING.md` (Apple does not document the minimum role).
+- **Runner pinned to `macos-26`**, actions at `@v7`, Node 24. Sources and dates are listed at the bottom of `docs/RELEASING.md`.
+- **Open:** ask the person to move ShipKit to Applications when it is run from the DMG (updates and the shim path break otherwise); hold the restart-to-update prompt while an install job is running.

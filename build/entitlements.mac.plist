@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for ShipKit (Developer ID, not Mac App Store, no App Sandbox).
+  Used for the app binary and every helper (electron-builder.yml: entitlements + entitlementsInherit).
+
+  Only one entitlement is needed:
+
+  com.apple.security.cs.allow-jit
+    V8 (the JavaScript engine in Electron's main process, renderer and GPU helpers) generates
+    machine code at run time. The hardened runtime blocks that unless this is granted.
+    This also covers ShipKit's own binary run with ELECTRON_RUN_AS_NODE=1 for the bundled
+    .mjs scripts, because that is the same signed executable with the same entitlements.
+
+  Deliberately NOT granted (electron-builder's default template would add them):
+    com.apple.security.cs.allow-unsigned-executable-memory  only needed by Electron 11 and older.
+    com.apple.security.cs.disable-library-validation         only needed to load code signed by
+      another team (e.g. third-party native .node modules). ShipKit loads none; everything in the
+      bundle is re-signed with our Developer ID.
+  Not needed for spawning bash, brew, gh, node etc.: those are separate programs with their own
+  signatures; the hardened runtime restricts what loads into ShipKit's own processes, not what
+  it may launch.
+-->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+  </dict>
+</plist>
