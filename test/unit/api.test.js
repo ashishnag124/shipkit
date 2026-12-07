@@ -43,6 +43,9 @@ const BAD = {
   'calendar.railwayReminder': [{ x: 1 }],
   'external.open': [{}, { url: 5 }, { url: 'x'.repeat(3000) }],
   'diagnostics.get': [{ x: 1 }],
+  'email.domain': [{ x: 1 }, { domain: 'example.com' }, 'str'],
+  'email.setupDomain': [{}, { confirmed: false }, { confirmed: 'yes' }, { confirmed: true, x: 1 }, { confirmed: true, restart: 1 }],
+  'email.test': [{}, { to: 5 }, { to: 'not an address' }, { to: 'a@b' }, { to: 'you@example.com', from: 'x@y.com' }, { to: `${'a'.repeat(250)}@example.com` }],
 };
 
 test('the validation table covers every method and only those', () => {

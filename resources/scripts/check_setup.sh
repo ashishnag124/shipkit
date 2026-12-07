@@ -4,7 +4,7 @@
 # Each service's lines follow a "== <service>" heading.
 # Never prints tokens or secret values.
 #
-# Usage: bash check_setup.sh [--record] [all|prereqs|github|cloudflare|railway|domain|apple|expo|xcode|memory ...]
+# Usage: bash check_setup.sh [--record] [all|prereqs|github|cloudflare|railway|domain|apple|expo|xcode|email|emaildomain|memory ...]
 #   --record  save pass/fail per service to state.json ("verified"), which decides what
 #             Claude's memory calls "connected".
 set -uo pipefail
@@ -205,6 +205,64 @@ check_xcode() {
   else missing xcode "Xcode: not installed yet — click Open Xcode in the App Store in the iPhone step"; fi
 }
 
+# Resend: GET https://api.resend.com<path>. Sets RS_CODE (HTTP status, 000 when unreachable)
+# and RS_BODY. The key goes to curl on stdin (printf is a shell builtin), never in its arguments.
+resend_get() {
+  local out
+  out="$(printf 'Authorization: Bearer %s\n' "$RESEND_API_KEY" | curl -s --max-time 15 -H @- -w '\n%{http_code}' "https://api.resend.com$1" 2>/dev/null)" || true
+  RS_CODE="${out##*$'\n'}"; RS_BODY="${out%$'\n'*}"
+}
+# One top-level text field of a JSON object on stdin (empty if missing).
+json_field() {
+  if (( HAVE_NODE )); then
+    node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const v=JSON.parse(s)[process.argv[1]];if(typeof v==="string")process.stdout.write(v)}catch{}})' "$1"
+  else
+    grep -oE "\"$1\":\"[^\"]*\"" | head -1 | cut -d'"' -f4
+  fi
+}
+
+check_email() {
+  if [[ -z "${RESEND_API_KEY:-}" ]]; then missing email "Resend API key: not saved yet — paste it in the Email sending step"; return; fi
+  if ! has curl; then bad "Resend: can't check the API key — the curl tool is missing on this Mac"; return; fi
+  resend_get "/domains?limit=1"
+  case "$RS_CODE" in
+    200) ok "Resend API key works";;
+    401|403)
+      if [[ "$RS_BODY" == *restricted_api_key* ]]; then bad "Resend API key: it can only send emails — make a new one with Full access and paste it in the Email sending step"
+      else bad "Resend didn't accept the API key — make a new one and paste it in the Email sending step"; fi;;
+    400|422) bad "Resend didn't accept the API key — make a new one and paste it in the Email sending step";;
+    429) bad "Resend is busy right now — wait a minute, then click Check again";;
+    000|"") bad "Resend: couldn't reach it to check the API key — check your internet connection, then click Check again";;
+    *) bad "Resend: couldn't check the API key right now (error $RS_CODE) — click Check again in a minute";;
+  esac
+}
+
+# Sending from their own domain: only once a domain is registered at Resend (email.domainId,
+# written by ShipKit's main process, never by the page).
+check_emaildomain() {
+  local id name added setup status=""
+  id="$(state_get email.domainId)"; name="$(state_get email.domain)"; added="$(state_get email.recordsAdded)"; setup="$(state_get email.setup)"
+  if [[ -z "$id" ]]; then missing emaildomain "Sending from your own domain: not set up — open the Email sending step"; return; fi
+  name="${name:-your domain}"
+  if [[ ! "$id" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then bad "Sending from $name: ShipKit's saved details look wrong — open the Email sending step to set it up again"; return; fi
+  if [[ -z "${RESEND_API_KEY:-}" ]]; then bad "Sending from $name: needs the Resend API key first — paste it in the Email sending step"; return; fi
+  if ! has curl; then bad "Sending from $name: can't check it — the curl tool is missing on this Mac"; return; fi
+  resend_get "/domains/$id"
+  [[ "$RS_CODE" == 200 ]] && status="$(json_field status <<<"$RS_BODY")"
+  case "$RS_CODE:$status" in
+    200:verified) ok "Sending from $name: verified by Resend";;
+    200:pending|200:not_started|200:partially_verified)
+      if [[ "$added" == true ]]; then bad "Sending from $name: waiting for Resend to see the new records — usually minutes, can take longer"
+      elif [[ "$setup" == cloudflare ]]; then bad "Sending from $name: the records aren't added yet — open the Email sending step and click Set up $name"
+      else bad "Sending from $name: not verified yet — whoever manages $name needs to add Resend's records (see For a helper in the Email sending step)"; fi;;
+    200:*) bad "Sending from $name: Resend couldn't verify it (${status:-no status}) — open the Email sending step";;
+    404:*) bad "Sending from $name: Resend doesn't have this domain any more — open the Email sending step to set it up again";;
+    400:*|401:*|403:*) bad "Sending from $name: Resend didn't accept the API key — make a new one and paste it in the Email sending step";;
+    000:*|:*) bad "Sending from $name: couldn't reach Resend — check your internet connection, then click Check again";;
+    *) bad "Sending from $name: couldn't check it right now (error $RS_CODE) — click Check again in a minute";;
+  esac
+}
+
 check_memory() {
   if [[ -f "$SECRETS" ]]; then
     local m; m="$(file_mode "$SECRETS")"
@@ -222,7 +280,7 @@ RECORD=0
 targets=()
 for a in "$@"; do [[ "$a" == "--record" ]] && RECORD=1 || targets+=("$a"); done
 if [[ ${#targets[@]} -eq 0 || "${targets[0]}" == "all" ]]; then
-  targets=(prereqs github cloudflare railway domain apple expo xcode memory)
+  targets=(prereqs github cloudflare railway domain apple expo xcode email emaildomain memory)
 else
   EXPLICIT=" ${targets[*]} "
 fi
@@ -234,7 +292,7 @@ fi
 RESULTS=""
 for t in "${targets[@]}"; do
   case "$t" in
-    prereqs|github|cloudflare|railway|domain|apple|expo|xcode|memory)
+    prereqs|github|cloudflare|railway|domain|apple|expo|xcode|email|emaildomain|memory)
       printf '\n== %s\n' "$t"
       f0=$FAILS; o0=$OKS
       "check_$t"

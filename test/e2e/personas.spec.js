@@ -13,6 +13,7 @@ test('Linda: walk me through everything, simple form, no iPhone, live domain lef
     { text: 'lindaspottery.com' },
     'Squarespace',
     'Don’t touch it',
+    'Not now',
   ]);
   expect(await stepTitles(page)).toEqual(['Welcome', 'What you’ll build', 'Set up your Mac', 'GitHub', 'Cloudflare', 'Your domain', 'Save & finish']);
   // Claude Code isn't free: the cost table says a paid Claude plan is needed (REVIEWS R4-4).
@@ -86,6 +87,7 @@ test('Raj: keep it short, iPhone with Expo for someone else’s business, empty 
   await expect(page.getByText('Found for you: GoDaddy')).toBeVisible();
   await expect(page.getByText('Your domain’s name is held at GoDaddy.')).toBeVisible();
   await expect(page.locator('.answered', { hasText: 'Found for you: GoDaddy' }).locator('.answered-q')).toHaveText('Who looks after your domain’s name');
+  await radio(page, 'Not now').click();
   await expect(page.getByText('That’s everything.')).toBeVisible();
   expect(await stepTitles(page)).toEqual(['Welcome', 'What you’ll build', 'Start the long waits', 'Set up your Mac', 'GitHub', 'Cloudflare', 'Your domain', 'iPhone apps', 'Save & finish']);
 

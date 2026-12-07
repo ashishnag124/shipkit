@@ -6,7 +6,7 @@ import { lookup } from 'node:dns/promises';
 import { resolve, sep } from 'node:path';
 import { HOME, dnsOnCloudflare, patchState, readState, services, isVerified, writeMemoryFiles } from '../../../resources/scripts/lib.mjs';
 
-const NAMES = { prereqs: 'Mac tools', github: 'GitHub', cloudflare: 'Cloudflare', railway: 'Railway', domain: 'your domain', apple: 'App Store Connect', expo: 'Expo', xcode: 'Xcode' };
+const NAMES = { prereqs: 'Mac tools', github: 'GitHub', cloudflare: 'Cloudflare', railway: 'Railway', domain: 'your domain', apple: 'App Store Connect', expo: 'Expo', xcode: 'Xcode', email: 'Resend', emaildomain: 'your sending domain' };
 const tilde = (p) => (p.startsWith(HOME + sep) ? '~' + p.slice(HOME.length) : p);
 
 // The projects folder, only if it is inside HOME. Returns the absolute path or null.
@@ -22,9 +22,11 @@ export function projectsDir(state) {
 // (domain.nsCheckedAt), and only if the last domain.nameservers lookup didn't still show the
 // registrar's own defaults (domain.nsRegistrarStill); otherwise changing them is still theirs to do.
 const APPLE_WAIT = /Apple hasn't finished approving|owner hasn't added you to their Apple team|company's Apple account isn't ready yet/;
+// emaildomain: only after ShipKit added Resend's records itself (check_setup.sh says so then).
 export function markWaiting(service, items, state = {}) {
   const isWait = (text) => {
     if (service === 'apple') return APPLE_WAIT.test(text);
+    if (service === 'emaildomain') return /waiting for Resend to see the new records/.test(text);
     if (service !== 'domain' || !/isn't active for it yet/.test(text)) return false;
     return /newly bought domain/.test(text) || (!!state.domain?.nsCheckedAt && state.domain?.nsRegistrarStill !== true);
   };

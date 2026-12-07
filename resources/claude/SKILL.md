@@ -1,6 +1,6 @@
 ---
 name: shipkit
-description: Points Claude at the ShipKit Mac app and its health-check scripts. Use when the person says "continue my setup", "check my setup", "open ShipKit", "put a test page online" / "do the test deploy", or when a GitHub, Cloudflare, Railway, Expo or App Store Connect command fails with a login or permission error.
+description: Points Claude at the ShipKit Mac app and its health-check scripts. Use when the person says "continue my setup", "check my setup", "open ShipKit", "put a test page online" / "do the test deploy", or when a GitHub, Cloudflare, Railway, Resend, Expo or App Store Connect command fails with a login or permission error.
 ---
 
 # ShipKit
@@ -15,7 +15,7 @@ Run `open -a ShipKit`. It opens where they left off. Tell them: "ShipKit is open
 
 ## "Check my setup", or a login/permission error
 
-1. Run `bash ~/.config/ai-builder/bin/check_setup.sh --record` (or name one service: `prereqs`, `github`, `cloudflare`, `railway`, `domain`, `apple`, `expo`, `xcode`). It prints ✅ working, ❌ needs fixing, ⚪ not chosen, and never prints secrets. `--record` updates what ShipKit and memory treat as connected.
+1. Run `bash ~/.config/ai-builder/bin/check_setup.sh --record` (or name one service: `prereqs`, `github`, `cloudflare`, `railway`, `domain`, `email`, `emaildomain`, `apple`, `expo`, `xcode`). It prints ✅ working, ❌ needs fixing, ⚪ not chosen, and never prints secrets. `--record` updates what ShipKit and memory treat as connected.
 2. Fix only what shows ❌. To reconnect an account, run `open -a ShipKit` and tell them which step to open (it has Connect buttons). Don't ask them to type login commands into Terminal.
 3. After a fix, run `bash ~/.config/ai-builder/bin/sync_profile.sh --verify` to re-check and rewrite the "My build stack" section.
 

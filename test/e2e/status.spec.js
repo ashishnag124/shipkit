@@ -61,7 +61,7 @@ test.describe('fail-logins', () => {
     await open(page, server);
     await welcome(page, { name: 'Linda', level: 'Walk me through everything' });
     await next(page, 'What you’ll build');
-    await answerPlans(page, ['No — just web pages for now', 'No', 'No, and I don’t need one now']);
+    await answerPlans(page, ['No — just web pages for now', 'No', 'No, and I don’t need one now', 'Not now']);
     await next(page, 'Set up your Mac');
     await expectPassed(page, 'Set up your Mac');
     await next(page, 'GitHub');
@@ -243,7 +243,7 @@ test.describe('waiting-apple', () => {
     await open(page, server);
     await welcome(page, { name: 'Raj', level: 'Keep it short' });
     await next(page, 'What you’ll build');
-    await answerPlans(page, ['No — just web pages for now', 'Yes, set it up now', 'The simple way (Expo)', 'Just me', 'No, and I don’t need one now']);
+    await answerPlans(page, ['No — just web pages for now', 'Yes, set it up now', 'The simple way (Expo)', 'Just me', 'No, and I don’t need one now', 'Not now']);
     await next(page, 'Start the long waits');
     // R5-8: the real action is the filled button; "I've started it" for Xcode is the quiet one until then.
     const openXcode = page.getByRole('button', { name: 'Open Xcode in the App Store' });

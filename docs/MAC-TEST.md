@@ -89,6 +89,21 @@ Use real accounts made for testing, not family accounts. Each **(assumption)** i
 - [ ] **(assumption) Railway:** `script -q /dev/null railway login` completes from the app (browser opens, ShipKit notices).
 - [ ] A failed or cancelled login shows plain words, **Try again** and **Copy diagnostics**, and never a ✓.
 
+### Email sending (Resend) — the real path has only run in mock mode
+
+Use a Resend account made for testing and a test domain on Cloudflare. Only send test emails to addresses you own.
+
+- [ ] Sign-up link and the API key click path in the step (Resend → API Keys → Create API Key → name, permission, domain → Add) match the live site; correct the `// VERIFY` lines in `src/renderer/steps/email.js` if not. Note the real button names.
+- [ ] A **Full access** key: ✅ "Resend API key works". A **Sending access** key: ❌ "it can only send emails…" (Resend answers GET /domains with 401 `restricted_api_key`). A made-up key: ❌ "Resend didn't accept the API key". Write down the real status codes and error bodies (`{statusCode, name, message}` is assumed).
+- [ ] `ps`/`log` while checking: the key never appears in a process argument (check_setup.sh sends it to curl on stdin).
+- [ ] **Domain on Cloudflare:** "Set up … for sending email" shows the confirmation; the records Resend asks for are exactly `resend._domainkey` TXT, `send` MX, `send` TXT (newer accounts might get CNAMEs: if so ShipKit must stop with "Resend asked for records ShipKit didn't list for you"; note it). After Yes: the three records appear on Cloudflare (not proxied), nothing else changed (compare a DNS export before and after). Note how long Resend took to verify; while it waits, the step shows the calm wait and finish lists it under Waiting.
+- [ ] **A clash:** add a different TXT at `send.<domain>` by hand first. ShipKit stops, says which record, and changes nothing. Remove it afterwards.
+- [ ] **Don't touch it:** nothing at Resend or the DNS changes. Add the domain at Resend by hand, then **Look it up at Resend** shows the same records with Copy buttons and the wait starts.
+- [ ] **No domain:** a test email to the Resend account's own address is accepted; to another address it fails with the plain "only to the address you signed up with" message.
+- [ ] With a verified domain: a test email to another address you own arrives from `test@<domain>`.
+- [ ] `check_setup.sh email emaildomain` prints the same lines as the app; Claude's memory names the domain and `RESEND_API_KEY` by name only (`grep -E 're_[A-Za-z0-9_]{20,}' ~/.claude/CLAUDE.md` prints nothing).
+- [ ] Clean up with docs/UNINSTALL.md (Resend section) and check it matches the live sites.
+
 ## 5. Finish
 
 - [ ] "Check everything and save": live progress; Connected / Not working yet are honest (a service you skipped is never ✓).

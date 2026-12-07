@@ -10,8 +10,11 @@ import {
   CFG, HOME, ensureCfg, readState, patchState, recordVerified, secretPresence, services, dnsOnCloudflare, readSnapshot, validDomain, writeMemoryFiles,
 } from '../../../resources/scripts/lib.mjs';
 import { PlainError } from './errors.js';
+import { readSecretValue } from './domain.js';
 
-export const SCENARIOS = ['happy', 'fail-logins', 'fresh-mac', 'waiting-apple', 'returning', 'returning-offline'];
+// email-pending: Resend never sees the new records (the calm wait). email-conflict: Cloudflare
+// already has a different TXT record at send.<domain>. Otherwise both behave like happy.
+export const SCENARIOS = ['happy', 'fail-logins', 'fresh-mac', 'waiting-apple', 'returning', 'returning-offline', 'email-pending', 'email-conflict'];
 
 const ALL_TOOLS = ['clt', 'homebrew', 'git', 'gh', 'node', 'python3', 'uv', 'jq', 'wrangler', 'watchman', 'pod', 'eas', 'railway', 'xcode', 'claude'];
 // brew/npm names in `mac_setup.sh tools` -> status ids
@@ -45,8 +48,14 @@ function startWorld(scenario) {
     git: { name: '', email: '' },
     opened: [],
     dnsCompares: 0,
+    // Resend (domains in the account, emails accepted) and Cloudflare DNS records added.
+    resend: { domains: new Map(), emails: [] },
+    dnsRecords: [],
   };
 }
+
+// The address of the mock Resend account: the only one test emails may go to without a domain.
+export const MOCK_RESEND_ACCOUNT = 'you@example.com';
 
 // A child-process stand-in: prints lines on a timer, then exits.
 function fakeProcess(steps, delay) {
@@ -236,6 +245,27 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
         else bad('App Store Connect key: not saved yet — add it in the iPhone step');
         break;
       }
+      case 'email': {
+        // Same lines as check_setup.sh check_email.
+        if (!secrets.RESEND_API_KEY) bad('Resend API key: not saved yet — paste it in the Email sending step');
+        else if (resendKeyOk()) ok('Resend API key works');
+        else bad('Resend didn\'t accept the API key — make a new one and paste it in the Email sending step');
+        break;
+      }
+      case 'emaildomain': {
+        const em = s.email || {};
+        const name = em.domain || 'your domain';
+        const dom = em.domainId ? world.resend.domains.get(em.domainId) : null;
+        if (!em.domainId) { bad('Sending from your own domain: not set up — open the Email sending step'); break; }
+        if (!resendKeyOk()) { bad(`Sending from ${name}: Resend didn't accept the API key — make a new one and paste it in the Email sending step`); break; }
+        if (!dom) { bad(`Sending from ${name}: Resend doesn't have this domain any more — open the Email sending step to set it up again`); break; }
+        const status = domainStatus(dom);
+        if (status === 'verified') ok(`Sending from ${name}: verified by Resend`);
+        else if (em.recordsAdded === true) bad(`Sending from ${name}: waiting for Resend to see the new records — usually minutes, can take longer`);
+        else if (em.setup === 'cloudflare') bad(`Sending from ${name}: the records aren't added yet — open the Email sending step and click Set up ${name}`);
+        else bad(`Sending from ${name}: not verified yet — whoever manages ${name} needs to add Resend's records (see For a helper in the Email sending step)`);
+        break;
+      }
       case 'xcode': world.installed.has('xcode') ? ok('Xcode 26.1 installed and selected') : bad('Xcode: not installed yet — click Open Xcode in the App Store in the iPhone step'); break;
       case 'memory': {
         let text = '';
@@ -337,6 +367,75 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
     return createHash('sha256').update(`mock-zone:${domain}`).digest('hex').slice(0, 32);
   }
 
+  // ---------- Resend and Cloudflare's DNS API (email.*), never the real ones ----------
+  const resendKeyOk = () => !fails() && readSecretValue('RESEND_API_KEY').startsWith('re_');
+  function domainStatus(dom) {
+    if (dom.verifyAt === null) return 'not_started';
+    return world.scenario !== 'email-pending' && Date.now() >= dom.verifyAt ? 'verified' : 'pending';
+  }
+  const resendRecords = () => [
+    { record: 'DKIM', name: 'resend._domainkey', type: 'TXT', ttl: 'Auto', status: 'not_started', value: 'p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCmockdkimkeyonlyforshipkittests' },
+    { record: 'SPF', name: 'send', type: 'MX', ttl: 'Auto', status: 'not_started', value: 'feedback-smtp.us-east-1.amazonses.com', priority: 10 },
+    { record: 'SPF', name: 'send', type: 'TXT', ttl: 'Auto', status: 'not_started', value: 'v=spf1 include:amazonses.com ~all' },
+  ];
+  const domainBody = (dom) => ({ object: 'domain', id: dom.id, name: dom.name, status: domainStatus(dom), created_at: dom.createdAt, region: 'us-east-1', records: resendRecords() });
+  const reply = (status, body) => ({ status, json: async () => body });
+  const resendErr = (statusCode, name, message) => reply(statusCode, { statusCode, name, message });
+
+  async function emailFetch(url, init = {}) {
+    const u = new URL(url);
+    const method = init.method || 'GET';
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (u.hostname === 'api.resend.com') {
+      const keyOk = resendKeyOk() && init.headers?.Authorization === `Bearer ${readSecretValue('RESEND_API_KEY')}`;
+      if (!keyOk) return u.pathname === '/emails' ? resendErr(401, 'validation_error', 'API key is invalid') : resendErr(400, 'validation_error', 'API key is invalid');
+      const m = u.pathname.match(/^\/domains\/([^/]+)(\/verify)?$/);
+      if (u.pathname === '/domains' && method === 'GET') {
+        return reply(200, { object: 'list', has_more: false, data: [...world.resend.domains.values()].map((d) => ({ id: d.id, name: d.name, status: domainStatus(d), created_at: d.createdAt, region: 'us-east-1' })) });
+      }
+      if (u.pathname === '/domains' && method === 'POST') {
+        if ([...world.resend.domains.values()].some((d) => d.name === body.name)) return resendErr(403, 'validation_error', `The domain ${body.name} has been registered already.`);
+        const id = createHash('sha256').update(`mock-resend:${body.name}`).digest('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
+        const dom = { id, name: body.name, createdAt: new Date().toISOString(), verifyAt: null };
+        world.resend.domains.set(id, dom);
+        return reply(200, { ...domainBody(dom), object: undefined });
+      }
+      if (m) {
+        const dom = world.resend.domains.get(m[1]);
+        if (!dom) return resendErr(404, 'not_found', 'Domain not found');
+        if (m[2] && method === 'POST') { dom.verifyAt = Date.now() + delayMs * 3; return reply(200, { object: 'domain', id: dom.id }); }
+        if (!m[2] && method === 'GET') return reply(200, domainBody(dom));
+      }
+      if (u.pathname === '/emails' && method === 'POST') {
+        const from = String(body.from || '');
+        const own = [...world.resend.domains.values()].some((d) => domainStatus(d) === 'verified' && from.includes(`@${d.name}>`));
+        if (!own && !from.includes('@resend.dev>')) return resendErr(403, 'validation_error', 'The domain is not verified.');
+        if (!own && !(body.to || []).every((t) => t === MOCK_RESEND_ACCOUNT)) {
+          return resendErr(403, 'validation_error', `You can only send testing emails to your own email address (${MOCK_RESEND_ACCOUNT}). To send emails to other recipients, please verify a domain at resend.com/domains, and change the \`from\` address to an email using this domain.`);
+        }
+        world.resend.emails.push({ from, to: body.to, subject: body.subject });
+        return reply(200, { id: `mock-email-${world.resend.emails.length}` });
+      }
+      return resendErr(404, 'not_found', 'Not found');
+    }
+    if (u.hostname === 'api.cloudflare.com') {
+      const z = u.pathname.match(/^\/client\/v4\/zones\/([a-f0-9]{32})\/dns_records$/);
+      if (!z || fails()) return reply(403, { success: false, errors: [{ code: 10000, message: 'Authentication error' }], messages: [], result: null });
+      if (method === 'GET') {
+        const name = u.searchParams.get('name.exact');
+        const result = world.dnsRecords.filter((r) => r.name === name);
+        if (world.scenario === 'email-conflict' && name.startsWith('send.')) result.push({ id: 'mock-existing', type: 'TXT', name, content: '"v=spf1 include:mail.example.net ~all"', ttl: 1 });
+        return reply(200, { success: true, errors: [], messages: [], result });
+      }
+      if (method === 'POST') {
+        const rec = { id: `mock-rec-${world.dnsRecords.length + 1}`, ...body };
+        world.dnsRecords.push(rec);
+        return reply(200, { success: true, errors: [], messages: [], result: rec });
+      }
+    }
+    throw new TypeError('mock mode never uses the network');
+  }
+
   const pickKey = async () => ({
     filename: 'AuthKey_MOCK123456.p8',
     content: '-----BEGIN PRIVATE KEY-----\nTU9DSy1LRVktTk9ULVJFQUwtTU9DSy1LRVktTk9ULVJFQUw=\n-----END PRIVATE KEY-----\n',
@@ -380,6 +479,7 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
       openExternal: async (url) => { world.opened.push(url); },
       openPath: async (p) => { world.opened.push(p); },
       online: async () => !world.offline,
+      emailFetch,
     },
   };
 }

@@ -32,7 +32,7 @@ test('plans: answering a question keeps the scroll position; changing step scrol
     expect(await page.evaluate(() => window.__minY)).toBeGreaterThan(0);
     expect(await scrollY(page)).toBeGreaterThan(0);
   }
-  await answerPlans(page, ['No, and I don’t need one now']);
+  await answerPlans(page, ['No, and I don’t need one now', 'Not now']);
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   expect(await scrollY(page)).toBeGreaterThan(0);
@@ -151,7 +151,7 @@ test('one time estimate: Welcome, the header and the sidebar agree, before and a
   await next(page, 'What you’ll build');
   // The time is on Welcome and in the sidebar / top bar only, not in other steps' bodies.
   await expect(page.locator('#step-body')).not.toContainText(/of your time/i);
-  await answerPlans(page, ['Yes, a real server', 'Yes, set it up now', 'The simple way (Expo)', 'Just me', 'No, and I don’t need one now']);
+  await answerPlans(page, ['Yes, a real server', 'Yes, set it up now', 'The simple way (Expo)', 'Just me', 'No, and I don’t need one now', 'Not now']);
   await page.getByRole('button', { name: '← Back' }).click();
   await expectStep(page, 'Welcome');
   const second = await compare();
@@ -175,7 +175,7 @@ test('"One more thing" goes away as soon as the missing answer is given on What 
   await expect(box).toContainText('Please answer: “Do you have your own web address (a domain, like yourname.com)?”');
   await expectStep(page, 'What you’ll build');
 
-  await answerPlans(page, ['No, and I don’t need one now']);
+  await answerPlans(page, ['No, and I don’t need one now', 'Not now']);
   await expect(page.locator('#step-result')).not.toContainText('One more thing');
   await expect(page.locator('#step-result .result-fail')).toHaveCount(0);
   await next(page, 'Set up your Mac');
@@ -222,7 +222,7 @@ test('time left never goes up unless an answer adds a step, and then it says why
   await open(page, server);
   await welcome(page, { name: 'Linda', level: 'Walk me through everything' });
   await next(page, 'What you’ll build');
-  await answerPlans(page, ['No — just web pages for now', 'No', 'No, and I don’t need one now']);
+  await answerPlans(page, ['No — just web pages for now', 'No', 'No, and I don’t need one now', 'Not now']);
   const before = minutesIn(await sideTime(page).textContent());
   expect(before).toBeGreaterThan(0);
   await expect(page.locator('#time-left-side .time-note')).toHaveCount(0);
