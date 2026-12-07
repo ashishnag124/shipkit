@@ -16,6 +16,7 @@ Four simulated reviews were run by AI agents role-playing family members. Accoun
 |---|---|---|---|
 | 1 | Chat-only skill v1 (tech-savvy personas) | 5/10 | 6/10 |
 | 2 | Skill v2 + local browser setup window (low-tech personas) | Usability 4 · Simplicity 6 · Overall 5 | Usability 5 · Simplicity 6 · Overall 5 |
+| 3 | ShipKit app UI in mock mode, first build (2026-12-06) | Usability 6 · Simplicity 6 · Overall 6 | Usability 5 · Simplicity 5 · Overall 5 |
 
 **Target: both personas ≥ 7/10 on Usability, Simplicity and Overall.** Neither would currently finish without calling for help.
 
@@ -65,3 +66,29 @@ What worked (keep): plain warm tone; jargon defined; live cost table and money c
 - Leftover `GH_TOKEN`/`GITHUB_TOKEN`/`CLOUDFLARE_API_TOKEN`/`RAILWAY_TOKEN` in shell files override browser logins → detect (names only) and offer to comment out.
 - Empty repo smoke test fails (`gh pr create` has no base) → `gh repo create … --add-readme`.
 - Long waits (Apple enrollment, nameserver change) must start first.
+
+## Round 3 findings (ShipKit app, mock mode, 2026-12-06)
+
+Both reviewers walked the whole flow at 1280 and 760 px on `fresh-mac`, then `fail-logins`, with reloads; Raj also `waiting-apple`. Reviewers were told the honest-status rules are deliberate. Neither would finish alone yet: Linda finishes a clean run but stalls on any login hiccup; Raj calls his boss at the Apple steps and a technical friend at the domain token.
+
+Shared:
+R3-1. **The big button leads to a dead end.** On Mac setup, GitHub and Cloudflare the prominent button is "Check it & continue", not Install/Connect; pressing it first gives amber rows and "Fix what's listed above" with nothing actionable. (major)
+R3-2. **Login failure is unexplained.** "GitHub didn't connect" with a "…" icon, the reason only as raw output under "What the computer said"; two "Try again" buttons that do different things. (major)
+R3-3. **Terminal help is open by default in Explain mode** on every account step, contradicting "You shouldn't need it". Cloudflare's two fallbacks run together. (major)
+R3-4. **Finish screen:** no reason on "Not working yet" rows; "do the test deploy" shown while services fail; two primary buttons; stale "Click Check everything and save first"; sidebar can keep ✓ for a service the final check failed. (major)
+R3-5. "Do you have an account?" answers are lost on reload; banner says "waiting for GitHub" when it was simply deferred. (minor)
+R3-6. Glossary wording differs between screens; the browser note is injected mid-sentence; the one-time code can appear below the fold without scrolling. (minor/major for Linda)
+
+Linda:
+R3-7. **"Registered at GoDaddy"** after "Not sure" alarms her (she only knows Squarespace); the registrar sentence defines the word with itself. (major)
+R3-8. GitHub sign-up steps may not match today's screens (emailed code, puzzle, plan question, two-factor choices). (major)
+R3-9. "✓ Your domain" under **Connected** sounds like ShipKit touched her domain. Cost table "You already pay for this" worries her. Cloudflare warning is red and says "if you chose Don't touch it" though she did. (major/minor)
+R3-10. Mac setup: Claude Code row active out of order; "Terminal settings" row; no warning about the "Get Xcode" button in Apple's pop-up; progress line ahead of the chips. Time estimate did not update on Welcome. Empty grey band under the step bar at 760. (minor)
+
+Raj:
+R3-11. **iPhone step ignores "someone else's business"** (blocker): asks if Apple approved *him*, says "You enrolled as yourself… Individual", tells him to click Request Access (owner only); no D-U-N-S warning; ~3,300 px tall with 12 steps.
+R3-12. **Mac setup needs four buttons in sequence**; "Finish this later" there is a trap. (major)
+R3-13. **Domain:** "Waiting for Cloudflare" panel and "Press Finish this later below" before he has done anything; failure list includes Part 2 items while Part 2 is hidden; ShipKit's and Cloudflare's "Check nameservers now" clash; Zone ID / token template is jargon; "wait a few hours" after DNSSEC. (major)
+R3-14. Welcome: glossary fills the first screen; "I'm comfortable — I've used Terminal before" steers a skimmer into the noisier mode; name error far from the field. Time estimate jumps without explanation; cost table says Apple will ask *him* for a card. (major/minor)
+
+Keep (both): one question at a time with Change links; the huge code with "Copy code & open GitHub" and auto-detection; auto-applied git identity wording; "Don't touch it (Recommended)" and its confirmation; continuous GoDaddy steps; self-unlocking Mac checklist with live progress; amber dots and Finish this later; Connected / Not working yet split; narrow one-line step bar; resume into the deferred iPhone step; tokens shown only as "Saved ✓".
