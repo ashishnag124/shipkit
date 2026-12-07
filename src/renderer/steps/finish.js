@@ -86,7 +86,7 @@ async function runFinish(ctx) {
 }
 
 const CORE = ['prereqs', 'github', 'cloudflare'];
-const WAIT_NAME = { apple: 'Waiting for Apple', domain: 'Waiting for Cloudflare' };
+const WAIT_NAME = { apple: 'Waiting for Apple', domain: 'Waiting for Cloudflare', emaildomain: 'Waiting for Resend' };
 const NEXT_PHRASE = 'Setup’s done — put a test page online for me.';
 
 // Reason lines for a service from finish.result.details[service].items (what isn't working).

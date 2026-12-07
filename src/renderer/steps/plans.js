@@ -79,6 +79,15 @@ function questions(s) {
         { value: 'cloudflare', label: 'Move it to Cloudflare, carefully', hint: `Lets projects live at project.${d.name || 'yourdomain.com'}. ShipKit copies and double-checks every email record first. About 30 minutes, plus waiting.` },
       ],
     },
+    {
+      key: 'email', ask: 'Will your apps need to send email?',
+      intro: 'For example sign-in links, order confirmations, or “you have a new order” messages. This is email your apps send by themselves — it doesn’t change your own email or inbox.',
+      get: () => p.email, set: (v) => ({ plans: { email: v } }),
+      options: [
+        { value: 'yes', label: 'Yes, my apps will send email', hint: `Adds an account at Resend, a service that sends email for apps. ${COST.email.price}. No card needed.` },
+        { value: 'no', label: 'Not now', hint: 'You can add it any time by opening ShipKit again.' },
+      ],
+    },
   ].filter((q) => !q.show || q.show());
 }
 
@@ -104,6 +113,7 @@ function costRows(s) {
     rows.push(owner === 'other' ? COST.appleOwner : owner === 'company' ? COST.appleCompany : COST.apple);
     if (p.iosPath === 'native') rows.push(COST.xcode); else if (p.iosPath === 'expo') rows.push(COST.expo);
   } else if (p.ios === 'later') rows.push(COST.appleLater);
+  if (p.email === 'yes') rows.push(COST.email);
   return rows;
 }
 

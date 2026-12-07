@@ -24,7 +24,7 @@ export const SECRET_NAMES = [
   "RESEND_API_KEY", "ANTHROPIC_API_KEY",
 ];
 
-export const STATE_KEYS = ["name", "level", "plans", "github", "cloudflare", "domain", "railway", "apple", "expo", "status", "projectsDir", "notes", "verified", "lastCheckedAt"];
+export const STATE_KEYS = ["name", "level", "plans", "github", "cloudflare", "domain", "railway", "apple", "expo", "status", "projectsDir", "notes", "verified", "lastCheckedAt", "email"];
 
 export function ensureCfg() {
   mkdirSync(CFG, { recursive: true, mode: 0o700 });
@@ -61,8 +61,9 @@ export function patchState(patch) {
 }
 
 // Patch coming from the UI: must be a plain object of known keys, small, and can
-// never set `verified` (only real checks may, via recordVerified) or `lastCheckedAt`
-// (only a finished "Check everything and save" may).
+// never set `verified` (only real checks may, via recordVerified), `lastCheckedAt`
+// (only a finished "Check everything and save" may) or `email` (only main's Resend calls may:
+// the domain registered there, its status, whether ShipKit added its records).
 export const UI_PATCH_MAX_BYTES = 64 * 1024;
 function isPlain(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
@@ -83,7 +84,7 @@ export function patchStateFromUi(patch) {
   if (size > UI_PATCH_MAX_BYTES) throw new Error("That settings change is too large.");
   const clean = {};
   for (const [k, v] of Object.entries(patch)) {
-    if (k === "verified" || k === "lastCheckedAt") continue;
+    if (k === "verified" || k === "lastCheckedAt" || k === "email") continue;
     if (!STATE_KEYS.includes(k)) throw new Error(`Unknown setting "${k}".`);
     clean[k] = v;
   }
@@ -116,6 +117,8 @@ export function services(s) {
   if (p.data === "railway") list.push("railway");
   if (s.domain && s.domain.situation && s.domain.situation !== "none") list.push("domain");
   if (p.ios === "now") { list.push("apple", "xcode"); if (p.iosPath !== "native") list.push("expo"); }
+  // Email sending: the key, and — once a domain is registered at Resend — sending from it.
+  if (p.email === "yes") { list.push("email"); if (s.email && s.email.domainId) list.push("emaildomain"); }
   return list;
 }
 
@@ -304,12 +307,12 @@ const LEVEL_TEXT = {
   new: "I'm new to coding. Explain what you're doing in plain language, define any technical term the first time you use it, and give me links I can click. One step at a time. Never ask me to type commands into Terminal if you can run them yourself.",
   comfortable: "I'm comfortable with computers and the Terminal. Be concise; batch steps when you can.",
 };
-const NAMES = { prereqs: "developer tools on this Mac", github: "GitHub", cloudflare: "Cloudflare", railway: "Railway", domain: "my domain", apple: "App Store Connect key", expo: "Expo", xcode: "Xcode" };
+const NAMES = { prereqs: "developer tools on this Mac", github: "GitHub", cloudflare: "Cloudflare", railway: "Railway", domain: "my domain", apple: "App Store Connect key", expo: "Expo", xcode: "Xcode", email: "email sending (Resend)", emaildomain: "sending email from my domain (Resend)" };
 
 export function isVerified(s, svc) { return !!(s.verified && s.verified[svc] && s.verified[svc].ok); }
 
 export function renderProfile(s) {
-  const p = s.plans || {}, gh = s.github || {}, cf = s.cloudflare || {}, d = s.domain || {}, rw = s.railway || {}, ap = s.apple || {}, ex = s.expo || {};
+  const p = s.plans || {}, gh = s.github || {}, cf = s.cloudflare || {}, d = s.domain || {}, rw = s.railway || {}, ap = s.apple || {}, ex = s.expo || {}, em = s.email || {};
   const svc = services(s);
   const V = (k) => isVerified(s, k);
   const proj = s.projectsDir || "~/Projects";
@@ -340,6 +343,11 @@ export function renderProfile(s) {
   if (iosNow && V("apple")) L.push(`- **iPhone — App Store Connect key** works (Team ID ${ap.teamId || "not saved"}, ${ap.teamType === "COMPANY_OR_ORGANIZATION" ? "organization" : "individual"}). TestFlight uploads are fine when I ask for a build.`);
   if (iosNow && expo && V("expo")) L.push(`- **iPhone builds — Expo/EAS**${ex.username ? ` (\`${ex.username}\`)` : ""}.`);
   if (iosNow && V("xcode")) L.push("- **Xcode** is installed and selected (simulator and local builds work).");
+  if (V("email")) {
+    L.push(V("emaildomain") && em.domain
+      ? `- **Email sending — Resend** (API key works). Sending domain \`${em.domain}\` is verified: send from an address on it, like \`My App <hello@${em.domain}>\`.`
+      : `- **Email sending — Resend** (API key works). No verified sending domain yet${em.domain ? ` (\`${em.domain}\` is added at Resend but not verified)` : ""}: Resend only sends test emails, from \`onboarding@resend.dev\` to the address of my Resend account. Don't use it for real users until a domain is verified.`);
+  }
   L.push("");
 
   L.push("## My choices");
@@ -367,6 +375,7 @@ export function renderProfile(s) {
     if (expo) recipes.push("- **iPhone build (Expo):** each new app needs (1) an app record in App Store Connect (Apps → + → New App, matching bundle ID) — walk me through it; (2) the **first** `eas build --platform ios` run by me in Terminal (Apple asks for my Apple ID and a 2FA code once). After that run `eas build --platform ios --auto-submit` with the secrets loaded (EAS reads `EXPO_ASC_*` and `EXPO_APPLE_TEAM_*`).");
     else recipes.push("- **iPhone build (native):** archive with `xcodebuild`, upload with `xcrun altool --upload-app … --apiKey $ASC_KEY_ID --apiIssuer $ASC_ISSUER_ID`. Creating the App Store Connect app record is manual — walk me through it.");
   }
+  if (V("email")) recipes.push(`- **Sending email (Resend):** \`npm install resend\`, then \`new Resend(env.RESEND_API_KEY).emails.send({ from, to, subject, html })\` on the server side only (never in browser code). Put \`RESEND_API_KEY\` into that project's own secrets as below. It is a full-access key: for an app other people use, offer to make a sending-only key for it instead (Resend → API Keys → Create API Key → Sending access).`);
   if (recipes.length) L.push("## Recipes", ...recipes, "");
 
   if (pending.length) {

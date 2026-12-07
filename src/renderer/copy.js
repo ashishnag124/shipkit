@@ -66,6 +66,9 @@ export const COST = {
   appleLater: { what: 'Apple Developer Program (only when you add iPhone apps)', price: '$99 a year, later' }, // VERIFY
   expo: { what: 'Expo (builds iPhone apps online)', price: 'Free' }, // VERIFY
   xcode: { what: 'Xcode (Apple’s app-making tool)', price: 'Free' },
+  // Checked 2026-12-07 at resend.com/pricing: Free = 3,000 emails a month, 100 a day, no card;
+  // next plan Pro $20 a month for 50,000. VERIFY before each release.
+  email: { what: 'Resend (sends your apps’ emails)', price: 'Free for up to 3,000 emails a month (100 a day); $20 a month if you ever need more' },
 };
 export const MONEY_RULE = 'Only Apple ($99 a year, only for iPhone apps), buying a new domain (about $10–15 a year) and a paid Claude plan (if you don’t have one yet) ask for a card. If any other page asks for a card, stop — you don’t need it.'; // VERIFY figures
 // VERIFY: Claude Code is included in paid Claude plans only (claude.ai/pricing). Don't state a price.
@@ -110,12 +113,22 @@ export function ownerMessage(view, ownerArg) {
 // Which step fixes which check (for "Fix this" on Save & finish).
 export const SERVICE_STEP = {
   prereqs: 'mac', github: 'github', cloudflare: 'cloudflare', domain: 'domain', railway: 'railway',
-  apple: 'iphone', expo: 'iphone', xcode: 'iphone', memory: 'finish',
+  apple: 'iphone', expo: 'iphone', xcode: 'iphone', email: 'email', emaildomain: 'email', memory: 'finish',
 };
 export const SERVICE_NAME = {
   prereqs: 'Tools on your Mac', github: 'GitHub', cloudflare: 'Cloudflare', domain: 'Your domain', railway: 'Railway',
-  apple: 'App Store Connect key', expo: 'Expo', xcode: 'Xcode', memory: 'Claude’s memory',
+  apple: 'App Store Connect key', expo: 'Expo', xcode: 'Xcode', email: 'Email sending', emaildomain: 'Sending email from your domain', memory: 'Claude’s memory',
 };
+
+// The records ShipKit adds for sending email from a Cloudflare-run domain, listed on the
+// confirmation screen before anything changes. Main enforces the same list
+// (src/main/core/email.js EMAIL_RECORDS) and stops if Resend asks for anything else.
+// From Resend's docs, 2026-12-07 (resend.com/docs/dashboard/domains/introduction). VERIFY.
+export const EMAIL_RECORDS = [
+  { name: 'resend._domainkey', type: 'TXT', what: () => 'A signature that shows the emails really come from you', tech: 'DKIM' },
+  { name: 'send', type: 'MX', what: (d) => `Where delivery reports come back to, for send.${d} only`, tech: 'MX' },
+  { name: 'send', type: 'TXT', what: (d) => `Says Resend may send email for send.${d}`, tech: 'SPF' },
+];
 
 // ---------- shell wording ----------
 export const CONNECTION_LOST = 'ShipKit lost touch with its helper, so nothing can be saved right now. It’s trying to reconnect — your progress so far is safe.';

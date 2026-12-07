@@ -12,10 +12,11 @@ import github from './steps/github.js';
 import cloudflare from './steps/cloudflare.js';
 import domain from './steps/domain.js';
 import railway from './steps/railway.js';
+import email from './steps/email.js';
 import iphone from './steps/iphone.js';
 import finish from './steps/finish.js';
 
-const STEPS = [welcome, plans, waits, mac, github, cloudflare, domain, railway, iphone, finish].filter(Boolean);
+const STEPS = [welcome, plans, waits, mac, github, cloudflare, domain, email, railway, iphone, finish].filter(Boolean);
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

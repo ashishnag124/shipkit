@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { childEnv } from './env.js';
 
-export const SERVICES = ['prereqs', 'github', 'cloudflare', 'railway', 'domain', 'apple', 'expo', 'xcode', 'memory'];
+export const SERVICES = ['prereqs', 'github', 'cloudflare', 'railway', 'domain', 'apple', 'expo', 'xcode', 'email', 'emaildomain', 'memory'];
 
 // Dev and tests: the repo copy. A packaged app must pass its unpacked copy (bash can't read inside app.asar).
 const DEFAULT_SCRIPTS = fileURLToPath(new URL('../../../resources/scripts/', import.meta.url));
