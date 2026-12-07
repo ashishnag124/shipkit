@@ -2,6 +2,9 @@ appId: com.ashishnag124.shipkit
 productName: ShipKit
 files:
   - src/**
+  # Dev-only: browser test server and scripted fakes never ship.
+  - '!src/main/devserver.js'
+  - '!src/main/core/mock.js'
   - package.json
   - resources/scripts/**
 extraResources:

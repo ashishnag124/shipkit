@@ -7,6 +7,7 @@ import { isAllowedExternalUrl } from './external.js';
 import { createApi } from './api.js';
 import { registerIpc } from './ipc.js';
 import { createLogger } from './log.js';
+import { initUpdater } from './updater.js';
 
 const here = import.meta.dirname;
 const indexPath = path.join(here, '../renderer/index.html');
@@ -120,6 +121,7 @@ if (!app.requestSingleInstanceLock()) {
     api = createAppApi();
     registerIpc({ ipcMain, api, indexPath, log });
     createWindow();
+    initUpdater({ app, dialog, log });
     app.on('activate', () => {
       if (!win) createWindow();
     });
