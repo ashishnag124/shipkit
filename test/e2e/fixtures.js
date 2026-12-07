@@ -2,7 +2,7 @@
 // HOME, fresh mock world), so state never leaks between tests. Startup is well under a
 // second, so this is cheaper than resetting shared state. The real home folder is never used.
 //
-//   test.use({ scenario: 'fail-logins' });
+//   test.use({ scenario: 'fail-logins' });   // optional: mockDelay: 500
 //   test('…', async ({ page, server }) => { await page.goto(server.url); … });
 import { test as base, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -13,9 +13,9 @@ import { fileURLToPath } from 'node:url';
 
 const DEVSERVER = fileURLToPath(new URL('../../src/main/devserver.js', import.meta.url));
 
-export async function startServer(scenario) {
+export async function startServer(scenario, delayMs = 40) {
   const child = spawn(process.execPath, [DEVSERVER, '--temp-home'], {
-    env: { ...process.env, SHIPKIT_MOCK: '1', SHIPKIT_MOCK_SCENARIO: scenario, SHIPKIT_MOCK_DELAY_MS: '40', PORT: '0' },
+    env: { ...process.env, SHIPKIT_MOCK: '1', SHIPKIT_MOCK_SCENARIO: scenario, SHIPKIT_MOCK_DELAY_MS: String(delayMs), PORT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
@@ -60,8 +60,10 @@ export async function startServer(scenario) {
 
 export const test = base.extend({
   scenario: ['happy', { option: true }],
-  server: async ({ scenario }, use) => {
-    const s = await startServer(scenario);
+  // Mock step delay in ms; slower runs leave long enough windows to see "Waiting for you".
+  mockDelay: [40, { option: true }],
+  server: async ({ scenario, mockDelay }, use) => {
+    const s = await startServer(scenario, mockDelay);
     await use(s);
     await s.stop();
   },

@@ -17,7 +17,7 @@ import { MAC_RETRY, MAC_START_ACTIONS, homebrewNeedsTerminal, macJobSpec, realMa
 import { ACCOUNT_FIELDS, LOGIN_SERVICES, accountService, accountWhoami, gitIdentity, loginEnv, loginJobSpec } from './core/logins.js';
 import { setIds, storeKey, TEAM_TYPES } from './core/apple.js';
 import { domainArg, fetchZoneId, onCloudflare, readSecretValue, realNameservers, realWhois } from './core/domain.js';
-import { runFinish } from './core/finish.js';
+import { runFinish, markWaiting } from './core/finish.js';
 import { diagnosticsText } from './core/diagnostics.js';
 import { PlainError } from './core/errors.js';
 import { isAllowedExternalUrl } from './external.js';
@@ -176,10 +176,11 @@ export function createApi(deps = {}) {
   async function runCheck(service) {
     const res = await edges.runChecks({ services: [service], record: true });
     const s = res.services[service] || { pass: false, lines: [] };
-    const ok = s.pass && (service === 'memory' || isVerified(readState(), service));
+    const state = readState();
+    const ok = s.pass && (service === 'memory' || isVerified(state, service));
     if (ok) await recordAccount(service);
     else if (service !== 'memory') clearStepDone(service);
-    return { service, ok, items: s.lines };
+    return { service, ok, items: markWaiting(service, s.lines, state) };
   }
 
   const methods = {

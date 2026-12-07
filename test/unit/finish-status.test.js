@@ -35,23 +35,52 @@ test('finish.result: details per service, untouched domain named, waiting servic
   assert.deepEqual(Object.keys(r.details).sort(), [...r.connected, ...r.notYet].sort());
 });
 
-test('finish.result: a domain moving to Cloudflare whose nameservers are not active yet is waiting, with only that item', async () => {
+test('finish.result: nameservers not active is "not working yet" until the person has pressed Check if it\'s switched, then waiting', async () => {
   const mock = createMock({ scenario: 'fail-logins', delayMs: 1 });
   const api = createApi({ mock });
   await api.call('state.patch', { patch: { plans: { data: 'none', ios: 'no' }, domain: { situation: 'cloudflare', name: 'example.com' } } });
-  const r = await finish(api);
+  let r = await finish(api);
   assert.equal(r.untouchedDomain, null);
   assert.equal(r.details.domain.items.length, 1);
   assert.match(r.details.domain.items[0].text, /^Domain example\.com: Cloudflare isn't active for it yet — change the nameservers/);
+  assert.equal(r.details.domain.items[0].waiting, undefined);
+  assert.ok(!r.waiting.includes('domain'));
+  assert.ok(r.notYet.includes('domain'));
+  const c = await api.call('check.run', { service: 'domain' });
+  assert.equal(c.items[0].waiting, undefined);
+
+  await api.call('state.patch', { patch: { domain: { nsCheckedAt: new Date().toISOString() } } });
+  r = await finish(api);
+  assert.equal(r.details.domain.items[0].waiting, true);
   assert.deepEqual(r.waiting, ['domain']);
+  assert.equal((await api.call('check.run', { service: 'domain' })).items[0].waiting, true);
+});
+
+test('waiting-apple: the wait line names whoever is being waited on and is flagged waiting', async () => {
+  const mock = createMock({ scenario: 'waiting-apple', delayMs: 1 });
+  const api = createApi({ mock });
+  for (const [owner, re] of [['me', /Apple hasn't finished approving/], ['other', /the owner hasn't added you to their Apple team yet — nothing for you to do/], ['company', /company's Apple account isn't ready yet/]]) {
+    await api.call('state.patch', { patch: { plans: { ios: 'now' }, apple: { owner } } });
+    const r = await api.call('check.run', { service: 'apple' });
+    assert.equal(r.ok, false);
+    assert.equal(r.items.length, 1);
+    assert.match(r.items[0].text, re);
+    if (owner !== 'me') assert.doesNotMatch(r.items[0].text, /approving your developer account/);
+    assert.equal(r.items[0].waiting, true);
+  }
+  // A real problem is never a wait.
+  const happy = createApi({ mock: createMock({ scenario: 'happy', delayMs: 1 }) });
+  assert.equal((await happy.call('check.run', { service: 'apple' })).items[0].waiting, undefined);
 });
 
 test('waitingOnly needs every ❌ to be a waiting one', () => {
-  const apple = (texts) => ({ ok: false, items: texts.map((text) => ({ status: 'bad', text })) });
-  assert.equal(waitingOnly('apple', apple(["App Store Connect: Apple hasn't finished approving your developer account yet"])), true);
-  assert.equal(waitingOnly('apple', apple(["Apple hasn't finished approving", 'Key file can be read by others'])), false);
-  assert.equal(waitingOnly('apple', { ok: true, items: [] }), false);
-  assert.equal(waitingOnly('github', apple(['not approved yet'])), false);
+  const res = (...items) => ({ ok: false, items });
+  const wait = { status: 'bad', text: 'x', waiting: true };
+  assert.equal(waitingOnly(res(wait)), true);
+  assert.equal(waitingOnly(res(wait, { status: 'bad', text: 'Key file can be read by others' })), false);
+  assert.equal(waitingOnly(res(wait, { status: 'ok', text: 'fine' })), true);
+  assert.equal(waitingOnly({ ok: true, items: [] }), false);
+  assert.equal(waitingOnly(res({ status: 'bad', text: "Apple hasn't finished approving" })), false);
 });
 
 test('a failing check takes the owning step from done to pending (check.run and finish.run)', async () => {

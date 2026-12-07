@@ -60,6 +60,13 @@ function fakeProcess(steps, delay) {
   return proc;
 }
 
+// Same wording as check_setup.sh's wait line for the apple check.
+function appleWaitLine(ap) {
+  if (ap.owner === 'other') return "App Store Connect: the owner hasn't added you to their Apple team yet — nothing for you to do until they do";
+  if (ap.owner === 'company') return "App Store Connect: your company's Apple account isn't ready yet — nothing for you to do until Apple approves it or someone there adds you to its Apple team";
+  return "App Store Connect: Apple hasn't finished approving your developer account yet — nothing to do but wait for Apple's email";
+}
+
 // arch: 'arm64' (default) or 'x86_64' (an Intel Mac: Homebrew needs the Terminal fallback).
 export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' } = {}) {
   if (!SCENARIOS.includes(scenario)) throw new Error(`Unknown mock scenario "${scenario}". Use one of: ${SCENARIOS.join(', ')}`);
@@ -195,7 +202,7 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
         break;
       }
       case 'apple':
-        if (world.scenario === 'waiting-apple') bad("App Store Connect: Apple hasn't finished approving your developer account yet — nothing to do but wait for Apple's email");
+        if (world.scenario === 'waiting-apple') bad(appleWaitLine(s.apple || {}));
         else if (secrets.ASC_KEY_ID && secrets.ASC_ISSUER_ID && secrets.ASC_KEY_PATH) ok('App Store Connect key works');
         else bad('App Store Connect key: not saved yet — add it in the iPhone step');
         break;

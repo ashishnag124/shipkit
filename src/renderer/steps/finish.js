@@ -106,10 +106,10 @@ function results(ctx) {
     waiting.length ? h('div', null,
       h('h3', null, 'Waiting on someone else'),
       h('ul', { class: 'result-list waiting' }, waiting.map((c) => h('li', null,
-        h('span', null, h('b', null, WAIT_NAME[c.id] || `Waiting: ${c.name}`), ` — ${c.name}`),
+        h('span', null, h('b', null, (c.id === 'apple' && (st(ctx.view).apple || {}).owner === 'other' ? 'Waiting for the owner' : WAIT_NAME[c.id]) || `Waiting: ${c.name}`), ` — ${c.name}`),
         ...reasons(c.id).map((r) => h('span', { class: 'result-reason' }, r.text)),
         SERVICE_STEP[c.id] ? button('Open this step', () => ctx.goto(SERVICE_STEP[c.id]), { kind: 'link' }) : null))),
-      para({ class: 'sk-hint' }, 'This is normal and nothing is wrong. Open ShipKit again once it’s through, and click Check everything again.')) : null,
+      para({ class: 'sk-hint' }, 'This is normal and nothing is wrong. Open ShipKit again once it’s through, and click Check everything again and save.')) : null,
     notYet.length ? h('div', null,
       h('h3', null, 'Not working yet'),
       h('ul', { class: 'result-list notyet' }, notYet.map((c) => {

@@ -1,5 +1,6 @@
 // UI helpers shared by the specs. Selectors use roles and visible text; the few ids used
-// (#step-heading, #continue-btn, #nav-toggle, #conn-banner, #time-left) are the shell's own.
+// (#step-heading, #continue-btn, #later-link, #check-again-btn, #step-result, #nav-toggle,
+// #conn-banner, #time-left) are the shell's own.
 import { expect } from '@playwright/test';
 
 export async function open(page, server) {
@@ -9,6 +10,7 @@ export async function open(page, server) {
 
 export const heading = (page) => page.locator('#step-heading');
 export const continueBtn = (page) => page.locator('#continue-btn');
+export const laterLink = (page) => page.locator('#later-link');
 export const stepItems = (page) => page.locator('#step-list .nav-title');
 export const navItem = (page, title) => page.locator('#step-list .nav-item').filter({ hasText: title });
 export const radio = (page, label) => page.getByRole('radio', { name: new RegExp(`^${escape(label)}`) });
@@ -22,6 +24,14 @@ export async function stepTitles(page) {
 
 export async function expectStep(page, title) {
   await expect(heading(page)).toHaveText(title);
+}
+
+// The shell ran the step's real check by itself and it passed: "✓ <Title>: working" and a
+// "Continue →" button. (A ✓ only ever comes from a passing check.)
+export async function expectPassed(page, title, { timeout = 15_000 } = {}) {
+  await expect(page.locator('#step-result .result-ok .result-title')).toHaveText(`✓ ${title}: working`, { timeout });
+  await expect(continueBtn(page)).toHaveText('Continue →');
+  await expect(navItem(page, title).locator('.nav-dot')).toHaveText('✓');
 }
 
 // Presses Continue and waits until the given step is on screen.
@@ -60,9 +70,25 @@ export async function answerPlans(page, answers, { complete = true } = {}) {
 }
 
 // GitHub / Cloudflare: "Yes, I have one" then the Connect button bound to the login job.
+// Before connecting there is no Continue button, only the quiet "Finish this later".
+// On success the shell checks by itself and the step shows "✓ <site>: working".
 export async function connect(page, site, { expectOk = true } = {}) {
+  await expect(continueBtn(page)).toHaveCount(0);
+  await expect(laterLink(page)).toHaveText('Finish this later');
   await radio(page, 'Yes, I have one').click();
   await page.getByRole('button', { name: `Connect ${site}`, exact: true }).click();
-  if (expectOk) await expect(page.getByText(`${site} is connected`)).toBeVisible({ timeout: 10_000 });
-  else await expect(page.getByText(`${site} didn't connect`)).toBeVisible({ timeout: 10_000 });
+  if (expectOk) {
+    await expect(page.getByText(`${site} is connected`)).toBeVisible({ timeout: 10_000 });
+    await expectPassed(page, site);
+  } else {
+    await expect(page.getByText(`${site} didn't connect`)).toBeVisible({ timeout: 10_000 });
+  }
+}
+
+// Answers Welcome and the plans straight through the API (for tests about later steps), then
+// opens the page; it resumes on the first step that isn't done.
+export async function seed(page, server, { name = 'Linda', level = 'new', plans = { data: 'none', ios: 'no' }, domain = { situation: 'none' }, done = [] } = {}) {
+  const status = Object.fromEntries(['welcome', 'plans', ...done].map((id) => [id, 'done']));
+  await server.call('state.patch', { patch: { name, level, plans, domain, status } });
+  await open(page, server);
 }

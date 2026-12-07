@@ -9,7 +9,7 @@ const scrollY = (page) => page.evaluate(() => window.scrollY);
 test('plans: answering a question keeps the scroll position; changing step scrolls to the heading', async ({ page, server }) => {
   await page.setViewportSize({ width: 1280, height: 480 });
   await open(page, server);
-  await welcome(page, { name: 'Linda', level: 'Explain everything' });
+  await welcome(page, { name: 'Linda', level: 'Walk me through everything' });
   await next(page, 'What you’ll build');
 
   for (const answer of ['Yes, simple things', 'No']) {
@@ -69,34 +69,59 @@ test('narrow window: the step list collapses to "Step N of M · Title" and still
   await expect(list).toBeHidden();
 });
 
-test('comfort level changes the UI: glossary and help shown for "Explain everything", tucked away for "I’m comfortable"', async ({ page, server }) => {
+test('comfort level changes the UI: inline definitions and plain wording vs tooltips and short technical lines; extra help collapsed at both', async ({ page, server }) => {
   await open(page, server);
-  const glossaryHeading = page.getByRole('heading', { name: 'Words you’ll see' });
-  const glossaryItem = page.locator('#step-body .glossary li').first();
+  const glossary = page.locator('#step-body details', { hasText: 'Words you’ll see' });
+  const glossaryItem = glossary.locator('.glossary li').first();
+  const termDef = page.locator('#step-body .sk-term-def');
+  const termTip = page.locator('#step-body .sk-term-tip');
+  const helper = page.locator('#step-body details', { hasText: 'For a helper: do this from Terminal' });
+  const finishing = page.locator('.mac-row[data-row="shellenv"]');
 
-  await welcome(page, { name: 'Linda', level: 'Explain everything' });
+  // A missing name is reported right under the field (REVIEWS R3-14).
+  await page.locator('#continue-btn').click();
+  const nameField = page.locator('.sk-field', { has: page.getByLabel('Your first name') });
+  await expect(nameField.locator('#name-err')).toHaveText('Please type your first name here.');
+  await expect(page.getByLabel('Your first name')).toHaveAttribute('aria-invalid', 'true');
+  await expectStep(page, 'Welcome');
+
+  // Walk me through everything: definitions inline, plain wording.
+  await welcome(page, { name: 'Linda', level: 'Walk me through everything' });
   await expect(page.locator('body')).toHaveClass(/level-new/);
-  await expect(glossaryHeading).toBeVisible();
-  await expect(glossaryItem).toBeVisible();
-  await expect(page.locator('#step-body .sk-term-def').first()).toBeVisible(); // definitions inline
-  await navItem(page, 'GitHub').click();
-  await radio(page, 'Yes, I have one').click();
-  const trouble = page.locator('#step-body details', { hasText: 'Having trouble?' });
-  await expect(trouble).toHaveAttribute('open', '');
-  await expect(trouble.getByText('gh auth login', { exact: false })).toBeVisible();
-
-  await navItem(page, 'Welcome').click();
-  await radio(page, 'I’m comfortable').click();
-  await expect(page.locator('body')).toHaveClass(/level-comfortable/);
-  await expect(glossaryHeading).toHaveCount(0);
-  await expect(page.locator('#step-body details summary', { hasText: 'Words you’ll see' })).toBeVisible();
+  // The glossary is a collapsed block at both levels (REVIEWS R3-14).
+  await expect(glossary.locator('summary')).toBeVisible();
+  await expect(glossary).not.toHaveAttribute('open', '');
   await expect(glossaryItem).toBeHidden();
-  await expect(page.locator('#step-body .sk-term-def')).toHaveCount(0);
-  await expect(page.locator('#step-body .sk-term-tip').first()).toBeVisible(); // definitions as tooltips
   await navItem(page, 'GitHub').click();
+  await expect(termDef.first()).toBeVisible();
+  await expect(termTip).toHaveCount(0);
   await radio(page, 'Yes, I have one').click();
-  await expect(trouble).not.toHaveAttribute('open', '');
-  await expect(trouble.getByText('gh auth login', { exact: false })).toBeHidden();
+  // Terminal help is for a helper: collapsed at both levels (REVIEWS R3-3).
+  await expect(helper).toHaveCount(1);
+  await expect(helper).not.toHaveAttribute('open', '');
+  await expect(helper.getByText('gh auth login', { exact: false })).toBeHidden();
+  await navItem(page, 'Set up your Mac').click();
+  await expect(finishing).toContainText('Finishing touches');
+  await expect(finishing).toContainText('Tells your Mac — and Claude — where the new tools are.');
+  await expect(finishing).not.toContainText('~/.zprofile');
+
+  // Keep it short: definitions as tooltips, the technical one-liner.
+  await navItem(page, 'Welcome').click();
+  await radio(page, 'Keep it short').click();
+  await expect(page.locator('body')).toHaveClass(/level-comfortable/);
+  await expect(glossary.locator('summary')).toBeVisible();
+  await expect(glossary).not.toHaveAttribute('open', '');
+  await expect(glossaryItem).toBeHidden();
+  await navItem(page, 'GitHub').click();
+  await expect(termDef).toHaveCount(0);
+  await expect(termTip.first()).toBeVisible();
+  await expect(helper).toHaveCount(1);
+  await expect(helper).not.toHaveAttribute('open', '');
+  await expect(helper.getByText('gh auth login', { exact: false })).toBeHidden();
+  await navItem(page, 'Set up your Mac').click();
+  await expect(finishing).toContainText('Finishing touches');
+  await expect(finishing).toContainText('~/.zprofile');
+  await expect(finishing).not.toContainText('Tells your Mac — and Claude — where the new tools are.');
 });
 
 test('one time estimate: Welcome, the header and the sidebar agree, before and after choices', async ({ page, server }) => {
@@ -113,7 +138,7 @@ test('one time estimate: Welcome, the header and the sidebar agree, before and a
   await open(page, server);
   const first = await compare();
 
-  await welcome(page, { name: 'Raj', level: 'I’m comfortable' });
+  await welcome(page, { name: 'Raj', level: 'Keep it short' });
   await next(page, 'What you’ll build');
   await answerPlans(page, ['Yes, a real server', 'Yes, set it up now', 'The simple way (Expo)', 'Just me', 'No, and I don’t need one now']);
   await page.getByRole('button', { name: '← Back' }).click();

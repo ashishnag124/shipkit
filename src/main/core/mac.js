@@ -7,10 +7,11 @@ export const MAC_ACTIONS = ['clt', 'homebrew', 'tools', 'xcode', 'shellenv', 'cl
 // mac.start also accepts 'all': one job (key mac-all) that runs the chain below.
 export const MAC_START_ACTIONS = [...MAC_ACTIONS, 'all'];
 
-// The button each job's failure reason tells the person to click again (the renderer's labels).
+// The button each job's failure reason tells the person to click again (the renderer's labels):
+// a single part is retried from its row's "Retry this part" button (steps/mac.js).
 export const MAC_RETRY = {
-  clt: 'Install Apple’s developer tools', homebrew: 'Install Homebrew', tools: 'Install all', xcode: 'Open Xcode in the App Store',
-  shellenv: 'Set it up', claude: 'Install Claude Code', all: 'Install everything',
+  clt: 'Retry this part', homebrew: 'Retry this part', tools: 'Retry this part', xcode: 'Open Xcode in the App Store',
+  shellenv: 'Retry this part', claude: 'Retry this part', all: 'Install everything',
 };
 
 // Intel Macs have no Homebrew .pkg path: Homebrew is installed with one line in Terminal.

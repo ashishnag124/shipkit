@@ -267,7 +267,8 @@ function renderResult(scrollTo) {
       r.items && r.items.length && r.items.length <= 3 ? checkList(r.items) : null);
   } else if (r.kind === 'fail') {
     const items = r.items || [];
-    const waitText = hasWaitField(items) ? (items.length && items.every(isWaitItem) ? (waitingOf(step) || 'someone else, not you') : null) : waitingOf(step);
+    // Main flags every real wait on the item itself; no flags means nothing is only waiting.
+    const waitText = hasWaitField(items) && items.every(isWaitItem) ? (waitingOf(step) || 'someone else, not you') : null;
     node = h('div', { class: 'result result-fail', role: 'alert' },
       h('h3', { class: 'result-title' }, h('span', { class: 'amber-dot', 'aria-hidden': 'true' }), 'Not working yet'),
       items.length ? checkList(items) : para('The check didn’t pass, but it didn’t say why.'),

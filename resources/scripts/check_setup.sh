@@ -108,7 +108,7 @@ check_cloudflare() {
   elif grep -qi "not authenticated\|not logged in" <<<"$out"; then
     missing cloudflare "Cloudflare: not connected yet — click Connect Cloudflare"
   else
-    bad "Cloudflare: couldn't check the login right now — check your internet connection, then click Try again"
+    bad "Cloudflare: couldn't check the login right now — check your internet connection, then click Check again"
   fi
 }
 
@@ -125,7 +125,7 @@ check_domain() {
     # Only this item while the nameservers aren't Cloudflare's: the token and Zone ID belong
     # to a later part of the Domain step the person can't see yet.
     if [[ "$situation" == buy ]]; then
-      bad "Domain $domain: Cloudflare isn't active for it yet — a newly bought domain usually takes a few minutes; wait, then click Try again"
+      bad "Domain $domain: Cloudflare isn't active for it yet — a newly bought domain usually takes a few minutes; wait, then click Check again"
     else
       bad "Domain $domain: Cloudflare isn't active for it yet — change the nameservers where you bought it (Domain step); after that it usually takes under an hour, sometimes longer"
     fi
@@ -137,7 +137,7 @@ check_domain() {
     resp="$(curl -s --max-time 15 -H "Authorization: Bearer ${CLOUDFLARE_DNS_API_TOKEN}" https://api.cloudflare.com/client/v4/user/tokens/verify || true)"
     status="$(grep -oE '"status":"[a-z_]+"' <<<"$resp" | head -1 | cut -d'"' -f4)"
     if [[ "$status" == "active" ]]; then ok "Cloudflare DNS token: active"
-    elif [[ -z "$status" ]]; then bad "Cloudflare DNS token: couldn't reach Cloudflare to check it — check your internet connection, then click Try again"
+    elif [[ -z "$status" ]]; then bad "Cloudflare DNS token: couldn't reach Cloudflare to check it — check your internet connection, then click Check again"
     else bad "Cloudflare DNS token: not working ($status) — make a new one with the Edit zone DNS template and save it in the Domain step"; fi
   else
     missing domain "Cloudflare DNS token: not saved yet — save it in the Domain step"
@@ -159,7 +159,20 @@ check_railway() {
 
 check_apple() {
   if [[ -z "${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}${ASC_KEY_PATH:-}" ]]; then
-    missing apple "App Store Connect key: not saved yet — add it in the iPhone step"; return
+    # No key yet: if the state says they are still waiting for access, that is the one line.
+    local owner approved invited; owner="$(state_get apple.owner)"; approved="$(state_get apple.approved)"; invited="$(state_get apple.invited)"
+    if (( ! HAVE_NODE )); then
+      missing apple "App Store Connect key: not saved yet — add it in the iPhone step"
+    elif [[ "$owner" == other && "$invited" != true ]]; then
+      missing apple "App Store Connect: the owner hasn't added you to their Apple team yet — nothing for you to do until they do"
+    elif [[ "$owner" == company && "$approved" != true && "$invited" != true ]]; then
+      missing apple "App Store Connect: your company's Apple account isn't ready yet — nothing for you to do until Apple approves it or someone there adds you to its Apple team"
+    elif [[ "$owner" != other && "$owner" != company && "$approved" != true ]]; then
+      missing apple "App Store Connect: Apple hasn't finished approving your developer account yet — nothing to do but wait for Apple's email"
+    else
+      missing apple "App Store Connect key: not saved yet — add it in the iPhone step"
+    fi
+    return
   fi
   if (( ! HAVE_NODE )); then bad "App Store Connect: needs Node.js to check the key — install it in Set up your Mac"; return; fi
   local res code
@@ -169,8 +182,8 @@ check_apple() {
     MISSING*)  bad "App Store Connect: some details are missing — add the Issuer ID and the key file in the iPhone step";;
     HTTP\ 401) bad "App Store Connect: Apple rejected the key — check the Issuer ID (Team Keys tab) in the iPhone step, or make a new key";;
     HTTP\ 403) bad "App Store Connect: the key's access is too low — make a new one with App Manager or Admin access and add it in the iPhone step";;
-    NETWORK*)  bad "App Store Connect: couldn't reach Apple — check your internet connection, then click Try again";;
-    *)         bad "App Store Connect: couldn't check the key — click Try again; if it keeps happening, use Copy diagnostics in Help";;
+    NETWORK*)  bad "App Store Connect: couldn't reach Apple — check your internet connection, then click Check again";;
+    *)         bad "App Store Connect: couldn't check the key — click Check again; if it keeps happening, use Copy diagnostics in Help";;
   esac
   local kp="${ASC_KEY_PATH:-}"; kp="${kp/#\~/$HOME}"
   if [[ -n "$kp" && -f "$kp" ]]; then

@@ -317,7 +317,7 @@ export function diagnosticsButton(label = 'Copy diagnostics') {
 //   onDone    (job) => void, called once when this panel sees the job finish successfully
 //   onUpdate  (job) => void, called on every job update (e.g. to refresh a checklist alongside)
 //   bigCode   show a one-time login code huge, with "Copy code & open <site>"
-//   small     show the start button as a small secondary button (e.g. "Try this one again")
+//   small     show the start button as a small secondary button (e.g. "Retry this part")
 // Re-rendering is safe: a new panel picks up a running job via job.get.
 const codesShown = new Set();
 export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = false, disabled = false, small = false }) {

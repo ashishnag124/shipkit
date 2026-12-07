@@ -1,6 +1,6 @@
 // Step 4: one "Install everything" button (mac.start { action: 'all' }, job mac-all) and a
 // self-refreshing checklist of what this Mac needs, in the order the installer does it.
-// Rows have no buttons of their own unless that part failed ("Try this one again").
+// Rows have no buttons of their own unless that part failed ("Retry this part").
 import { h, para, steps, callout, code, jobPanel, details, term } from '../ui.js';
 import { GLOSSARY } from '../copy.js';
 
@@ -106,7 +106,7 @@ function buildList(ctx, status) {
     if (attention && !(p.id === 'homebrew' && intelBrew)) {
       body.push(jobPanel({
         key: `mac-${r.action}`, start: () => ctx.call('mac.start', { action: r.action }), onDone: refresh, small: true,
-        labels: { start: 'Try this one again', running: 'Trying again…', done: 'Done.', failed: 'That part still didn’t work.', retry: 'Try this one again' },
+        labels: { start: 'Retry this part', running: 'Trying again…', done: 'Done.', failed: 'That part still didn’t work.', retry: 'Retry this part' },
       }));
     }
 

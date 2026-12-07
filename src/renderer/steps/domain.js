@@ -486,9 +486,10 @@ export default {
     if (isVerified(view, 'domain')) return 0;
     return { keep: 1, cloudflare: 5, buy: 10, 'elsewhere-empty': 20, move: 40 }[pathOf(d)] || 10;
   },
+  // Only once they have pressed "Check if it's switched": before that, the nameserver change is theirs to do.
   waitingFor(view) {
     const d = st(view).domain || {};
-    return ['elsewhere-empty', 'move'].includes(pathOf(d)) && d.name ? `Cloudflare to take over ${d.name}` : null;
+    return ['elsewhere-empty', 'move'].includes(pathOf(d)) && d.name && d.nsCheckedAt ? `Cloudflare to take over ${d.name}` : null;
   },
   // Ready once the person has done everything this path asks of them; the shell then runs
   // the real domain check. keep: the name is saved (nothing else to do). Others: the DNS

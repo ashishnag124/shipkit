@@ -177,3 +177,23 @@ test('every ❌ line says what to do in plain words and never sends the person t
   }
   assert.match(r.stdout, /^== github$/m);
 });
+
+// ---------- apple: no key yet while still waiting for access is one wait line ----------
+const appleLines = (out) => out.split('== apple\n')[1].split('\n\n')[0].split('\n').filter(Boolean);
+
+test('apple without a key: one wait line naming who is being waited on, never a pass', () => {
+  stateSet(home, 'plans', { ios: 'now' });
+  const cases = [
+    [{ owner: 'me', approved: false }, "❌ App Store Connect: Apple hasn't finished approving your developer account yet — nothing to do but wait for Apple's email"],
+    [{ owner: 'other', invited: false }, "❌ App Store Connect: the owner hasn't added you to their Apple team yet — nothing for you to do until they do"],
+    [{ owner: 'company' }, "❌ App Store Connect: your company's Apple account isn't ready yet — nothing for you to do until Apple approves it or someone there adds you to its Apple team"],
+    [{ owner: 'other', invited: true }, '❌ App Store Connect key: not saved yet — add it in the iPhone step'],
+    [{ owner: 'me', approved: true, invited: null }, '❌ App Store Connect key: not saved yet — add it in the iPhone step'],
+  ];
+  for (const [apple, line] of cases) {
+    stateSet(home, 'apple', apple);
+    const r = bash(home, 'check_setup.sh', ['--record', 'apple']);
+    assert.deepEqual(appleLines(r.stdout), [line], JSON.stringify(apple));
+    assert.equal(verified(home).apple.ok, false);
+  }
+});

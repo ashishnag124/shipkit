@@ -5,7 +5,7 @@ import { open, welcome, expectStep, continueBtn, navItem } from './helpers.js';
 
 test('connection lost: stopping the dev server shows a persistent banner and blocks Continue', async ({ page, server }) => {
   await open(page, server);
-  await welcome(page, { name: 'Linda', level: 'Explain everything' });
+  await welcome(page, { name: 'Linda', level: 'Walk me through everything' });
   await server.stop();
 
   await continueBtn(page).click();
