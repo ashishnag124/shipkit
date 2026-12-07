@@ -18,7 +18,7 @@ The renderer always goes through `src/renderer/api.js`: `call(name, args) → Pr
 | `view.get` | – | `View` | Polled by the UI. |
 | `state.patch` | `{ patch }` | `View` | `patchStateFromUi`; can never set `verified`. |
 | `secret.set` | `{ name, value }` | `{ secrets }` | Name must be in `SECRET_NAMES`. |
-| `check.run` | `{ service }` | `{ service, ok, items: [{ status: 'ok'|'bad'|'skip', text }] }` | Runs `check_setup.sh --record <service>`; `ok` only from a real pass. |
+| `check.run` | `{ service }` | `{ service, ok, items: [{ status: 'ok'|'bad'|'skip', text }] }` | Runs `check_setup.sh --record <service>`; `ok` only from a real pass. Services include `email` (the Resend key works) and `emaildomain` (Resend says the sending domain is verified). |
 | `mac.status` | – | `{ items: { id: { state, detail } }, jobs }` | `mac_setup.sh status`. ids: clt, homebrew, git, gh, node, python, uv, jq, wrangler, watchman, cocoapods, eas, railway, xcode, shellenv, claude (as the script reports them). |
 | `mac.start` | `{ action: 'clt'|'homebrew'|'tools'|'xcode'|'shellenv'|'claude' }` | `JobView` (key `mac-<action>`) | `tools` adds ios/railway from state. |
 | `login.start` | `{ service: 'github'|'cloudflare'|'cloudflare-device'|'expo'|'railway', restart? }` | `JobView` (key `login-<service>`) | Token env vars stripped from the child. |
@@ -31,6 +31,9 @@ The renderer always goes through `src/renderer/api.js`: `call(name, args) → Pr
 | `domain.nameservers` | `{ domain }` | `{ nameservers: [..], onCloudflare }` | `dig NS`. |
 | `dns.snapshot` | `{ domain }` | `{ snapshot }` | |
 | `dns.compare` | `{ domain, ns }` | `{ rows, problems }` | |
+| `email.domain` | – | `{ found, domain, status, records: [{ name, type, value, priority, status }] }` | Read-only: GET Resend's domain list, then that domain. Needs `RESEND_API_KEY` and a domain in `plans`. Saves `email.{domain, domainId, domainStatus, setup}` (main only; `state.patch` drops `email`); forgets a saved id Resend no longer has. |
+| `email.setupDomain` | `{ confirmed: true, restart? }` (`confirmed` required and must be `true`; both booleans) | `JobView` (key `email-domain`) | Only after the renderer's confirmation screen, and only when the domain is on Cloudflare, verified, with a zone id and a saved Cloudflare API key. Registers the domain at Resend (or finds it), stops if Resend asks for any record outside the confirmed list (`resend._domainkey` TXT, `send` MX, `send` TXT), reads Cloudflare's records at each name, skips identical ones, stops before any change on a clash (different value, or a CNAME), then only POSTs the missing records. Never PUT/PATCH/DELETE. Then asks Resend to verify and polls (mock: 300 ms × 6; real: 10 s × 12); statuses saved to `email`. |
+| `email.test` | `{ to }` (string, 3–254 chars, matches `EMAIL_RE`) | `{ accepted: true, from, to }` | One real send, only on the person's click. From `test@<domain>` once `emaildomain` is verified, else `onboarding@resend.dev` (Resend only delivers that to the account's own address). "Accepted" means Resend took it, not that it arrived. |
 | `claude.allowChecks` | – | `{ added }` | Opt-in read-only allow rules. |
 | `finish.run` | – | `JobView`-like progress then `{ connected: [..], notYet: [..], files: [..] }` via `finish.result`; or `{ offline: true }` | First a quick internet probe (one DNS lookup, 3 s; mock: `online` edge). No internet → `{ offline: true }` and nothing runs: no checks, no status or memory changes. Otherwise creates projects folder, runs all checks with `--record`, writes memory files, sets `status.memory = 'done'` and `lastCheckedAt` (main only; `state.patch` drops `lastCheckedAt`). The renderer calls it by itself once per app open when `status.memory === 'done'` (the checkup). |
 | `finish.result` | – | last finish result or null | Also `previousCheckedAt` (the `lastCheckedAt` before this run, or null), `stopped` (verified before, failing now and not only waiting) and `nowWorking` (failing before, passing now); both empty when `previousCheckedAt` is null. |
@@ -42,7 +45,7 @@ The renderer always goes through `src/renderer/api.js`: `call(name, args) → Pr
 
 ### Mock mode (dev and tests only)
 
-`SHIPKIT_MOCK=1 npm run devserver` (optionally `SHIPKIT_MOCK_SCENARIO=<name>`) replaces everything that would touch real accounts, installers or the network with scripted fakes that still go through the real state, secrets and profile code in a temp HOME: installs "finish" after a few seconds with progress, logins print a fake code then succeed or fail per scenario, checks pass or fail per scenario, whois/dig return canned answers. Scenarios at minimum: `happy` (everything succeeds), `fail-logins` (logins and their checks fail), `fresh-mac` (nothing installed), `waiting-apple`, `returning` (setup saved two weeks ago with everything connected and Railway on its trial; the GitHub login has since expired), `returning-offline` (the same, with no internet). `POST /api/mock` `{ scenario }` switches at runtime for tests. The devserver must refuse to start without an explicit temp `HOME` unless `--real-home` is passed.
+`SHIPKIT_MOCK=1 npm run devserver` (optionally `SHIPKIT_MOCK_SCENARIO=<name>`) replaces everything that would touch real accounts, installers or the network with scripted fakes that still go through the real state, secrets and profile code in a temp HOME: installs "finish" after a few seconds with progress, logins print a fake code then succeed or fail per scenario, checks pass or fail per scenario, whois/dig return canned answers. Scenarios at minimum: `happy` (everything succeeds), `fail-logins` (logins and their checks fail), `fresh-mac` (nothing installed), `waiting-apple`, `returning` (setup saved two weeks ago with everything connected and Railway on its trial; the GitHub login has since expired), `returning-offline` (the same, with no internet), `email-pending` (Resend never sees the new records: the domain stays waiting), `email-conflict` (Cloudflare already has a different TXT record at `send.<domain>`). Mock mode fakes Resend and Cloudflare through the `emailFetch` edge and refuses any other URL. `POST /api/mock` `{ scenario }` switches at runtime for tests. The devserver must refuse to start without an explicit temp `HOME` unless `--real-home` is passed.
 
 ## Renderer structure
 
@@ -56,7 +59,7 @@ src/renderer/
   steps/<id>.js one module per step
 ```
 
-Plain ES modules, no framework, no build step, no inline scripts or styles (CSP). Step ids in order: `welcome`, `plans`, `waits`, `mac`, `github`, `cloudflare`, `domain`, `railway`, `iphone`, `finish`.
+Plain ES modules, no framework, no build step, no inline scripts or styles (CSP). Step ids in order: `welcome`, `plans`, `waits`, `mac`, `github`, `cloudflare`, `domain`, `email`, `railway`, `iphone`, `finish`.
 
 ### Step module
 

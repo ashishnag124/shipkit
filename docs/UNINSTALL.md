@@ -153,6 +153,12 @@ The website click paths marked VERIFY were not checked against the live sites wh
 - **This Mac:** `npx wrangler logout` (Terminal). Cloudflare's docs say this "will invalidate your current OAuth token and delete the stored credentials" (https://developers.cloudflare.com/workers/wrangler/commands/general/, checked 2026-12-07).
 - **On Cloudflare:** if you pasted a DNS token into ShipKit (Domain step), delete it: Cloudflare dashboard → **My Profile** → **API Tokens** → the token's **⋯** menu → **Delete**. VERIFY.
 
+### Resend (only if you set up email sending)
+
+- **The API key:** resend.com → **API Keys** → the key ShipKit used (the name you gave it) → **⋯** → **Delete** (Resend may call it Revoke). Apps that use the same key stop sending. VERIFY.
+- **Your domain at Resend:** resend.com → **Domains** → your domain → **⋯** → **Delete**. VERIFY.
+- **The records on your domain** (only if ShipKit added them, on Cloudflare): Cloudflare dashboard → your domain → **DNS** → **Records**; delete only these three: TXT `resend._domainkey.<your domain>`, MX `send.<your domain>`, TXT `send.<your domain>`. Leave every other record alone. VERIFY.
+
 ### Railway (only if you chose it)
 
 - **This Mac:** `railway logout` — "Logout of your Railway account and clear stored credentials" (https://docs.railway.com/cli/logout, checked 2026-12-07).

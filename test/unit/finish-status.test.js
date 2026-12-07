@@ -102,7 +102,7 @@ test('waitingOnly needs every ❌ to be a waiting one', () => {
 
 test('a failing check takes the owning step from done to recheck, never pending (check.run and finish.run)', async () => {
   assert.deepEqual(STEP_OF_SERVICE, {
-    prereqs: 'mac', github: 'github', cloudflare: 'cloudflare', domain: 'domain', railway: 'railway', apple: 'iphone', expo: 'iphone', xcode: 'iphone',
+    prereqs: 'mac', github: 'github', cloudflare: 'cloudflare', domain: 'domain', railway: 'railway', apple: 'iphone', expo: 'iphone', xcode: 'iphone', email: 'email',
   });
   const mock = createMock({ scenario: 'happy', delayMs: 1 });
   const api = createApi({ mock });

@@ -9,7 +9,7 @@ ShipKit is a free Mac app that gets your Mac ready for [Claude Code](https://cod
 ## What it does
 
 - **Sets up your Mac** with free developer tools (Apple's command line tools, Homebrew, git, GitHub CLI, Node.js, Python, Cloudflare's `wrangler`, and for iPhone apps, Xcode and Expo's tools). Mostly one button; Apple's own installer windows ask for your Mac password.
-- **Connects your accounts**, one at a time, in your web browser: GitHub (stores your code), Cloudflare (puts websites online), and only if you want them: your own domain, Railway (servers and databases) and Apple's App Store.
+- **Connects your accounts**, one at a time, in your web browser: GitHub (stores your code), Cloudflare (puts websites online), and only if you want them: your own domain, Resend (sends your apps' emails), Railway (servers and databases) and Apple's App Store.
 - **Checks each one for real** and shows a ✓ only when the check passed.
 - **Puts a test page online** so you see a working link before you start.
 - **Tells Claude Code** which accounts and tools are ready, by writing a short section into Claude's memory file on your Mac. Next time you open Claude, it already knows.
@@ -19,7 +19,7 @@ ShipKit is a free Mac app that gets your Mac ready for [Claude Code](https://cod
 
 ## What it won't do
 
-- **It won't touch your website or email.** If you already have a domain with a live site, the recommended choice is "Don't touch it". Changing a live domain only happens if you choose "Move carefully" and confirm on a separate screen.
+- **It won't touch your website or email.** If you already have a domain with a live site, the recommended choice is "Don't touch it". Changing a live domain only happens if you choose "Move carefully" and confirm on a separate screen. Email sending adds three new records to a domain Cloudflare runs, only after you confirm the list; it never changes or deletes a record, and it doesn't touch your own inbox.
 - **It won't spend money.** ShipKit never buys anything. The pages that cost money are listed below, and you'd pay on the company's own website.
 - **It doesn't send your information anywhere** except to the services you sign in to, the official installers it downloads, and GitHub (to check for ShipKit updates). It has no tracking or analytics.
 - **Your passwords and keys stay on your Mac**, in a private file only your user account can read. They are never shown on screen, in logs or in Claude's memory.
@@ -35,6 +35,7 @@ ShipKit is free. What you need besides it, as ShipKit's own screens list it (pri
 | Claude | Needs a paid Claude plan. Anthropic's setup page says Claude Code needs a Pro, Max, Ultra, Team, Enterprise or Console account; the free plan doesn't include it. You may already have one. |
 | GitHub, Cloudflare (including its simple database) | Free |
 | Your own domain (optional) | Keep one you have: no new cost. Buy a new one through Cloudflare: about $10–15 a year. |
+| Resend (optional, for apps that send email) | Free for up to 3,000 emails a month (100 a day); $20 a month if you need more. No card needed. |
 | Railway (optional, for apps with a real server) | Free for 30 days, then $0 (sleeps when idle) or $5 a month. Services stop after the trial unless you pick one; ShipKit offers a calendar reminder. |
 | iPhone apps (optional) | Apple Developer Program: $99 a year. Expo and Xcode: free. |
 

@@ -22,6 +22,7 @@ import { diagnosticsText } from './core/diagnostics.js';
 import { PlainError } from './core/errors.js';
 import { isAllowedExternalUrl } from './external.js';
 import { TEST_PAGE_KEY, deploySpec, runTestDeploy } from './core/deploy.js';
+import { EMAIL_DOMAIN_KEY, EMAIL_RE, lookupEmailDomain, sendTestEmail, setupEmailDomain } from './core/email.js';
 
 // Dev and tests: the repo copy. The app passes its unpacked copy.
 const REPO_SCRIPTS = fileURLToPath(new URL('../../resources/scripts/', import.meta.url));
@@ -104,6 +105,8 @@ function realEdges(deps) {
     openExternal: deps.openExternal || (async () => { throw new PlainError("Links can't be opened here."); }),
     openPath: deps.openPath || (async () => {}),
     online: () => internetReachable(),
+    // Resend and Cloudflare's DNS API for the Email sending step.
+    emailFetch: (url, init) => globalThis.fetch(url, init),
   };
 }
 
@@ -111,6 +114,9 @@ function realEdges(deps) {
 // It becomes 'recheck' (a later check failed), never 'pending' (the person's own "Finish this later").
 export const STEP_OF_SERVICE = {
   prereqs: 'mac', github: 'github', cloudflare: 'cloudflare', domain: 'domain', railway: 'railway', apple: 'iphone', expo: 'iphone', xcode: 'iphone',
+  // Only the key: a working key is what earns the Email sending ✓. Sending from their own domain
+  // (emaildomain) is listed on its own on Save & finish (waiting / not working / connected).
+  email: 'email',
 };
 function clearStepDone(service) {
   const step = STEP_OF_SERVICE[service];
@@ -332,6 +338,24 @@ export function createApi(deps = {}) {
         if (restart) jobs.reset(TEST_PAGE_KEY);
         return jobs.startTask(TEST_PAGE_KEY, (task) => runTestDeploy({ spec: edges.deploySpec }, task));
       },
+    },
+    // Email sending (Resend). Read-only lookup of their domain at Resend.
+    'email.domain': { args: none, run: async () => lookupEmailDomain({ fetchImpl: edges.emailFetch }) },
+    // Adds Resend's records to their Cloudflare-run domain. Only after the confirmation screen.
+    'email.setupDomain': {
+      args: shape({ confirmed: bool(), restart: bool() }, ['confirmed']),
+      run: async ({ confirmed, restart }) => {
+        if (confirmed !== true) throw bad('"confirmed" must be true');
+        if (restart) jobs.reset(EMAIL_DOMAIN_KEY);
+        return jobs.startTask(EMAIL_DOMAIN_KEY, (task) => setupEmailDomain({
+          fetchImpl: edges.emailFetch, pollMs: deps.emailPollMs ?? (deps.mock ? 300 : 10_000), tries: deps.emailPollTries ?? (deps.mock ? 6 : 12),
+        }, task));
+      },
+    },
+    // Sends one real email. Only ever called by the person's own click.
+    'email.test': {
+      args: shape({ to: str({ max: 254, min: 3, re: EMAIL_RE }) }, ['to']),
+      run: async ({ to }) => sendTestEmail({ fetchImpl: edges.emailFetch, to }),
     },
     'profile.get': { args: none, run: async () => ({ text: renderProfile(readState()) }) },
     'calendar.railwayReminder': {

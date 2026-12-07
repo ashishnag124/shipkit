@@ -11,6 +11,7 @@ const ALLOWED_HOSTS = [
   'nodejs.org',
   'brew.sh',
   'claude.ai',
+  'resend.com',
   // Registrars
   'godaddy.com',
   'squarespace.com',
