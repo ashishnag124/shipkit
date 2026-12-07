@@ -4,17 +4,54 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>ShipKit</title>
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="steps.css" />
+    <script type="module" src="app.js"></script>
   </head>
-  <body>
-    <main>
-      <h1>ShipKit</h1>
-      <p>Getting your Mac ready to build and ship apps with Claude.</p>
-      <p class="muted">Setup screens arrive in the next milestone.</p>
-    </main>
+  <body class="level-new">
+    <a class="skip-link" href="#step-heading">Skip to the current step</a>
+    <div id="conn-banner" class="conn-banner" role="alert" hidden></div>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-name">ShipKit</span>
+          <span class="brand-sub">Everything saves as you go. You can close ShipKit and come back any time.</span>
+        </div>
+        <div class="sidebar-bar">
+          <button type="button" id="nav-toggle" class="nav-toggle" aria-expanded="false" aria-controls="step-nav">Loading…</button>
+          <button type="button" id="help-btn-side" class="sk-btn sk-btn-secondary sk-btn-small help-narrow">Help</button>
+        </div>
+        <nav id="step-nav" class="step-nav" aria-label="Setup steps">
+          <ol id="step-list" class="step-list"></ol>
+        </nav>
+        <p id="time-left-side" class="side-time"></p>
+      </aside>
+      <main class="main">
+        <div class="topbar">
+          <span id="time-left" class="time-left"></span>
+          <button type="button" id="help-btn" class="sk-btn sk-btn-secondary sk-btn-small help-wide">Help</button>
+        </div>
+        <div id="banner"></div>
+        <section class="step" aria-labelledby="step-heading">
+          <p id="step-meta" class="step-meta"></p>
+          <h2 id="step-heading" class="step-heading" tabindex="-1">Getting ready…</h2>
+          <div id="step-body" class="step-body"></div>
+          <div id="step-result" class="step-result" aria-live="polite"></div>
+          <div id="step-actions" class="step-actions"></div>
+        </section>
+      </main>
+    </div>
+    <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
+      <div class="help-head">
+        <h2 id="help-title">Help</h2>
+        <button type="button" id="help-close" class="sk-btn sk-btn-secondary sk-btn-small">Close</button>
+      </div>
+      <div id="help-body"></div>
+    </dialog>
   </body>
 </html>

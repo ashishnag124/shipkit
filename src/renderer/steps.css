@@ -1,0 +1,56 @@
+/* Styles only the account steps use (github, cloudflare, domain, railway, iphone).
+   Colours come from the variables in styles.css. */
+
+.sk-part {
+  margin: 24px 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.sk-part:first-child { border-top: 0; padding-top: 0; }
+.sk-part-title { margin: 14px 0 8px; font-size: 20px; }
+.sk-done-mark { color: var(--ok); }
+.sk-part-done .sk-part-title { color: var(--muted); }
+
+.sk-muted { color: var(--muted); font-size: 15px; }
+
+.sk-async, .sk-check { margin: 12px 0; }
+.sk-async-out:empty, .sk-check-result:empty { display: none; }
+.sk-async-out, .sk-check-result { margin-top: 10px; }
+
+.sk-terminal { margin: 8px 0; }
+
+.sk-mini { margin: 8px 0; }
+
+/* Snapshot / compare tables: scroll sideways inside themselves on narrow windows. */
+.sk-part .sk-table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 12px 0;
+  font-size: 15px;
+}
+.sk-table small { color: var(--muted); word-break: break-all; }
+.sk-values {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 13px;
+  max-width: 22rem;
+}
+.sk-r-bad td:last-child { color: var(--amber); font-weight: 600; }
+.sk-r-ok td:last-child { color: var(--ok); }
+
+/* Smaller headings inside a part ("In Cloudflare", "At GoDaddy", "Your Team ID"). */
+.sk-subhead { margin: 16px 0 4px; font-size: 17px; }
+.sk-sub { margin: 12px 0 16px; }
+
+/* A finished part or sub-part, folded to one line. */
+.sk-done-line { margin: 6px 0; color: var(--muted); }
+
+/* "Apple says you're not on the team yet": room before the question under it. */
+.sk-part .sk-callout-attention { margin-bottom: 16px; }
+
+/* "Text this to the owner": a message to copy. */
+.sk-textbox { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--code-bg); }
+.sk-textbox-label { font-weight: 650; margin-bottom: 4px; }
+.sk-textbox-text { margin: 0 0 8px; user-select: all; white-space: pre-wrap; }
