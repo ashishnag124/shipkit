@@ -1,6 +1,6 @@
 # Usability review history
 
-Four simulated reviews were run by AI agents role-playing family members. Accounts and logins were spoofed; scripts and the setup window were run in throwaway home folders. Treat these as the backlog and the acceptance bar.
+Five simulated reviews were run by AI agents role-playing family members. Accounts and logins were spoofed; scripts and the setup window were run in throwaway home folders. Treat these as the backlog and the acceptance bar.
 
 ## Personas (use these for every future review round)
 
@@ -18,8 +18,9 @@ Four simulated reviews were run by AI agents role-playing family members. Accoun
 | 2 | Skill v2 + local browser setup window (low-tech personas) | Usability 4 · Simplicity 6 · Overall 5 | Usability 5 · Simplicity 6 · Overall 5 |
 | 3 | ShipKit app UI in mock mode, first build (2026-12-06) | Usability 6 · Simplicity 6 · Overall 6 | Usability 5 · Simplicity 5 · Overall 5 |
 | 4 | ShipKit app UI in mock mode, after round 3 fixes (2026-12-06) | Usability 7 · Simplicity 7 · Overall 7 | Usability 7 · Simplicity 7 · Overall 7 |
+| 5 | ShipKit app UI in mock mode, after round 4 polish pass (2026-12-06) | Usability 8 · Simplicity 8 · Overall 8 | Usability 7 · Simplicity 7 · Overall 7 |
 
-**Target: both personas ≥ 7/10 on Usability, Simplicity and Overall.** Reached in round 4, in mock mode only (every account, install and login spoofed). Real sign-up pages, real logins and real installers have not been reviewed.
+**Target: both personas ≥ 7/10 on Usability, Simplicity and Overall.** Reached in round 4 and held in round 5, in mock mode only (every account, install and login spoofed). Real sign-up pages, real logins and real installers have not been reviewed.
 
 ## Round 2 findings (setup window) — open unless marked fixed in code
 
@@ -112,3 +113,24 @@ R4-8. **iPhone** (major): Team ID field saves only on blur/Enter, no button; whe
 R4-9. Time estimate ("1 hour 25 minutes of clicking") repeated on every screen and at odds with a multi-week wait. Owner steps shown twice on the waits step. GitHub sign-up then Connect is two browser trips. (minor)
 
 Bugs (both): "Save & finish" gets ✓ in the sidebar while services are failing; "Finishing touches" shows ready (and jargon) before anything is installed; empty-token error mentions "--clipboard"; final screen lists "Zone ID: not saved yet — get it in the Domain step" though that step no longer shows a Zone ID; resume banner says "you chose to finish GitHub later" when a later check failed it; a connected header can sit above "not connected" after a login expires; a details block collapses on re-render; step heading slightly cut off after Continue.
+
+## Round 5 findings (after round 4 polish pass, mock mode, 2026-12-06) — open
+
+Linda 8/8/8, Raj 7/7/7. Linda finished the clean run alone and recovered from a GitHub login failure using only what was on screen. Raj finishes every step he can do himself; the Apple-side status contradictions keep him at 7.
+
+Linda:
+R5-1. **Lost browser tab** (major): while ShipKit waits for her to approve in the browser there is no "open the page again" link.
+R5-2. **Final hand-off to the Claude app** (major): no plan name or price, no install steps, and "do the test deploy" is jargon. Mac setup shows "Claude Code ✓ ready", then the finish screen says the Claude app isn't on this Mac.
+R5-3. **GitHub sign-up with only an authenticator-app QR code**: she would still call someone; ShipKit now tells her to finish later and ask for help with that one screen. (accepted limit unless a better path is found)
+R5-4. No Close button or "safe to close" line on the finish screen when something failed. Wording: D1, ⌘V, password manager. (minor)
+
+Raj:
+R5-5. **Owner wait shown as broken** (major, bug): after "Not yet" on the iPhone step ("Waiting for the owner"), the final screen lists the App Store Connect key under "Not working yet" with a green "Fix this". It belongs under "Waiting on someone else", with no time estimate left.
+R5-6. **Unchecked ✓** (major, bug): answering "Yes, I accepted their invitation" shows "✓ You're on the owner's Apple team" before any check; the real check only runs after Team ID, Issuer ID and key file. Nothing says that being asked to enroll or pay $99, or not finding Membership details, means "not added yet".
+R5-7. **Xcode on the iPhone step** (major, bug): empty amber "Not working yet:" box with the reason outside it, worded "click Open Xcode in the App Store in the iPhone step" while he is in that step and the download is already running.
+R5-8. **Waits step** (minor): the filled green button is "I've started it"; the real action "Open Xcode in the App Store" is only outlined, so a skimmer never starts the download.
+R5-9. Domain: "it can take up to an hour" still follows "do the GoDaddy steps now"; Part 1 is 15 numbered steps. Issuer ID placeholder looks pre-filled. No line for GitHub landing on its home page after sign-up. Copy diagnostics is two hops from the failure box. (minor)
+
+Bugs (both): "Saved for later" banner stays on later steps and the final screen; time estimate goes up and down (55 min, 1 hour, 30, 45) and still shows when nothing is left; "GitHub is connected" shown two or three times; install progress count ("1 of 11", "10 of 14") disagrees with the rows and ticked chips; "Still not working?" line lost after reload; mock data shows Linda's email and Expo login in Raj's run (fixture only).
+
+Keep (both): errors at the field; one question at a time; "$99 a year, paid by the business owner — not you"; ready-to-send owner message; one "Install everything" button with "What you'll see"; sign-up and connect in one trip; "Nothing on your Mac, your website or your email was changed."; DNSSEC first in the GoDaddy steps; resume into the deferred iPhone step; Connected / Waiting / Not working split.
