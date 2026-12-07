@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ensureNodeShim } from './core/env.js';
+import { installScripts } from './core/install.js';
 import { isAllowedExternalUrl } from './external.js';
 
 const here = import.meta.dirname;
@@ -16,6 +18,20 @@ function savedBounds() {
     // first launch
   }
   return { width: 980, height: 760 };
+}
+
+// Scripts must be real files on disk (bash can't read inside app.asar), and Claude runs the
+// copy in ~/.config/ai-builder/bin. Refreshed on every launch so updates reach it.
+export const scriptsDir = app.isPackaged ? path.join(process.resourcesPath, 'scripts') : path.join(here, '../../resources/scripts');
+export const shimDir = () => path.join(app.getPath('userData'), 'shim');
+
+function installForClaude() {
+  try {
+    installScripts({ from: scriptsDir });
+    ensureNodeShim(shimDir());
+  } catch (err) {
+    console.error('Could not install scripts:', err.message);
+  }
 }
 
 function createWindow() {
@@ -65,6 +81,7 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
       return;
     }
+    installForClaude();
     createWindow();
     app.on('activate', () => {
       if (!win) createWindow();

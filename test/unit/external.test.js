@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isAllowedExternalUrl } from '../src/main/external.js';
+import { isAllowedExternalUrl } from '../../src/main/external.js';
 
 test('allows https pages on allowlisted hosts and their subdomains', () => {
   for (const url of [
