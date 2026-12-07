@@ -1,6 +1,6 @@
 # Usability review history
 
-Five simulated reviews were run by AI agents role-playing family members. Accounts and logins were spoofed; scripts and the setup window were run in throwaway home folders. Treat these as the backlog and the acceptance bar.
+Six simulated reviews were run by AI agents role-playing family members. Accounts and logins were spoofed; scripts and the setup window were run in throwaway home folders. Treat these as the backlog and the acceptance bar.
 
 ## Personas (use these for every future review round)
 
@@ -19,8 +19,9 @@ Five simulated reviews were run by AI agents role-playing family members. Accoun
 | 3 | ShipKit app UI in mock mode, first build (2026-12-06) | Usability 6 · Simplicity 6 · Overall 6 | Usability 5 · Simplicity 5 · Overall 5 |
 | 4 | ShipKit app UI in mock mode, after round 3 fixes (2026-12-06) | Usability 7 · Simplicity 7 · Overall 7 | Usability 7 · Simplicity 7 · Overall 7 |
 | 5 | ShipKit app UI in mock mode, after round 4 polish pass (2026-12-06) | Usability 8 · Simplicity 8 · Overall 8 | Usability 7 · Simplicity 7 · Overall 7 |
+| 6 | ShipKit app UI in mock mode, after round 5 fixes plus the test page and the health check on reopen (2026-12-07) | Usability 8 · Simplicity 8 · Overall 8 | Usability 8 · Simplicity 7 · Overall 8 |
 
-**Target: both personas ≥ 7/10 on Usability, Simplicity and Overall.** Reached in round 4 and held in round 5, in mock mode only (every account, install and login spoofed). Real sign-up pages, real logins and real installers have not been reviewed.
+**Target: both personas ≥ 7/10 on Usability, Simplicity and Overall.** Reached in round 4 and held in rounds 5 and 6, in mock mode only (every account, install and login spoofed). Real sign-up pages, real logins and real installers have not been reviewed.
 
 ## Round 2 findings (setup window) — open unless marked fixed in code
 
@@ -136,3 +137,25 @@ R5-9. Domain: "it can take up to an hour" still follows "do the GoDaddy steps no
 Bugs (both): "Saved for later" banner stays on later steps and the final screen; time estimate goes up and down (55 min, 1 hour, 30, 45) and still shows when nothing is left; "GitHub is connected" shown two or three times; install progress count ("1 of 11", "10 of 14") disagrees with the rows and ticked chips; "Still not working?" line lost after reload; mock data shows Linda's email and Expo login in Raj's run (fixture only).
 
 Keep (both): errors at the field; one question at a time; "$99 a year, paid by the business owner — not you"; ready-to-send owner message; one "Install everything" button with "What you'll see"; sign-up and connect in one trip; "Nothing on your Mac, your website or your email was changed."; DNSSEC first in the GoDaddy steps; resume into the deferred iPhone step; Connected / Waiting / Not working split.
+
+## Round 6 findings (2026-12-07) — not fixed
+
+Round 6 reviewed the round 5 fixes and two new features: "Put a test page online" on Save & finish, and the health check that runs when ShipKit is reopened after a saved setup. Both reviewers confirmed the round 5 fixes on screen (no ✓ on the Apple team before the check, owner wait under "Waiting on someone else", "Open the page again", time left never rising, Copy diagnostics in the failure box, safe-to-close line). Ease scores for the new features: test page 9 (Linda) and 8 (Raj) when it works, 4 from both when it fails; reopen check 6 (Linda), 9 for an expired login and 5 for the owner wait (Raj).
+
+R6-1. **Stale failure after fixing on reopen** (major, Linda): after "GitHub stopped working since last time" → Fix this → reconnect, Save & finish still shows the old failure and a filled Fix this while the sidebar shows GitHub ✓; the check does not re-run, and Continue from GitHub goes to Cloudflare, not back to Save & finish. She loops.
+R6-2. **Owner wait can never clear by itself** (major, Raj): with "Not yet" answered and no key saved, "the owner hasn't added you to their Apple team yet — nothing for you to do until they do" comes from his own answer, not from Apple. Reopening repeats it forever. Also an honesty issue: his answer is shown as if checked. Say: when the owner tells you, open the step and answer Yes.
+R6-3. **Test page failure box** (major, both): one paragraph of Cloudflare dashboard navigation ("Workers & Pages (it may be under Compute)… subdomain"); the filled button is Try again, the wrong first move; "Open Cloudflare" is a small link below it. "Your first name is fine" will usually be taken. On a brand-new Cloudflare account this may be the usual path, not the rare one (unverified).
+R6-4. **Fix this lands on "Do you already have a GitHub account?"** (major for Linda, minor for Raj): nothing selected, nothing says the sign-in ran out; "No, not yet" leads to a second account.
+R6-5. **Test page button below the fold** (major for Raj): after the check the window scrolls to the results and the button sits under the ✓ rows; "Close ShipKit" is a second filled button, and nothing says whether the test page is optional.
+R6-6. **Status shown without a fresh check** (minor, both; honesty): "✓ Your test page is online" means the upload finished and printed an address, nobody loads the page, and on reopen it is re-shown from saved state; offline, every sidebar ✓ is from the old check with no "last checked" line; "Your website and email carry on as before" claims more than "ShipKit didn't touch it".
+R6-7. Sidebar footer says "All steps checked" or "Nothing left for you to do right now" while steps show amber dots (minor, both).
+R6-8. "GitHub: not connected yet — click Connect GitHub" under "stopped working since last time": contradicts it, gives no plain cause ("sign-ins run out; nothing is broken"), and there is no such button on that screen (minor, both).
+R6-9. "Last checked: 2 weeks ago" right after a check she just watched (minor). Offline Try again while still offline changes nothing on screen (minor).
+R6-10. Test page address is workers.dev, not their own domain, with no line saying why or that it does not replace their site (minor, both).
+R6-11. Cloudflare step when already connected: "Connected as …" directly above a filled Connect Cloudflare (minor, Linda). Mac step: Homebrew ticked while the yellow box still waits on Homebrew (minor, Raj; may be mock timing).
+R6-12. Claude plan line still names no plan or price; numbered list restarts at 1 after the "Get the Claude app first" box (minor, carried over).
+R6-13. Nits: finish intro says "one last time" and "first test" on reopen; two green boxes say the same thing; "More time because you added Your domain"; "Zone ID saved"; "Open the page again" shows before the page was opened once; "Saved for later" banner still above finish results (Raj; carried over from round 5); GoDaddy part still 15 steps (accepted).
+
+Keep (both): test page wording before and after (free, who can see it, nothing personal, open it on your phone, Claude can remove it); the paste-into-Claude phrase as fallback when it fails; the reopen check running by itself and scrolling to one Fix this; "Everything still works."; the offline box with "Nothing was changed."
+
+Not exercised: a real upload to Cloudflare (new-account address step, how long a new address takes to open), real logins and installers, a real login expiring, a true app restart (a page reload was used), the moment an owner really adds him.

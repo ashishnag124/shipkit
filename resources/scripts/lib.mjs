@@ -24,7 +24,7 @@ export const SECRET_NAMES = [
   "RESEND_API_KEY", "ANTHROPIC_API_KEY",
 ];
 
-export const STATE_KEYS = ["name", "level", "plans", "github", "cloudflare", "domain", "railway", "apple", "expo", "status", "projectsDir", "notes", "verified"];
+export const STATE_KEYS = ["name", "level", "plans", "github", "cloudflare", "domain", "railway", "apple", "expo", "status", "projectsDir", "notes", "verified", "lastCheckedAt"];
 
 export function ensureCfg() {
   mkdirSync(CFG, { recursive: true, mode: 0o700 });
@@ -61,7 +61,8 @@ export function patchState(patch) {
 }
 
 // Patch coming from the UI: must be a plain object of known keys, small, and can
-// never set `verified` (only real checks may, via recordVerified).
+// never set `verified` (only real checks may, via recordVerified) or `lastCheckedAt`
+// (only a finished "Check everything and save" may).
 export const UI_PATCH_MAX_BYTES = 64 * 1024;
 function isPlain(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
@@ -82,7 +83,7 @@ export function patchStateFromUi(patch) {
   if (size > UI_PATCH_MAX_BYTES) throw new Error("That settings change is too large.");
   const clean = {};
   for (const [k, v] of Object.entries(patch)) {
-    if (k === "verified") continue;
+    if (k === "verified" || k === "lastCheckedAt") continue;
     if (!STATE_KEYS.includes(k)) throw new Error(`Unknown setting "${k}".`);
     clean[k] = v;
   }

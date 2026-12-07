@@ -38,6 +38,7 @@ const BAD = {
   'claude.appStatus': [{ x: 1 }, 'str'],
   'finish.run': [{ x: 1 }],
   'finish.result': [{ x: 1 }],
+  'testPage.start': [{ restart: 'yes' }, { x: 1 }, 'str'],
   'profile.get': [{ x: 1 }],
   'calendar.railwayReminder': [{ x: 1 }],
   'external.open': [{}, { url: 5 }, { url: 'x'.repeat(3000) }],

@@ -1,6 +1,7 @@
 // "Check everything and save": projects folder, every chosen check with --record,
 // then the memory files with only verified facts. No Electron imports.
 import { mkdirSync } from 'node:fs';
+import { lookup } from 'node:dns/promises';
 import { resolve, sep } from 'node:path';
 import { HOME, dnsOnCloudflare, patchState, readState, services, isVerified, writeMemoryFiles } from '../../../resources/scripts/lib.mjs';
 
@@ -35,8 +36,30 @@ export function waitingOnly({ ok, items }) {
   return !ok && bad.length > 0 && bad.every((i) => i.waiting === true);
 }
 
+// A quick, cheap "is there internet?" before any check runs: one DNS lookup, 3 s at most.
+// With no internet every check would fail and memory would say nothing works.
+export async function internetReachable({ host = 'github.com', timeoutMs = 3000 } = {}) {
+  let timer;
+  const timeout = new Promise((res) => { timer = setTimeout(() => res(false), timeoutMs); });
+  try {
+    return await Promise.race([lookup(host).then(() => true, () => false), timeout]);
+  } finally { clearTimeout(timer); }
+}
+
+// What changed since the last time things were checked: `before` is state.verified then,
+// `list`, `connected` and `waiting` are this run's services and results. Something only
+// waiting now is listed under "Waiting on someone else", not as stopped.
+export function changesSince(before, list, connected, waiting) {
+  const was = (k) => (before?.[k] && typeof before[k] === 'object' ? before[k].ok === true : undefined);
+  return {
+    stopped: list.filter((k) => was(k) === true && !connected.includes(k) && !waiting.includes(k)),
+    nowWorking: connected.filter((k) => was(k) === false),
+  };
+}
+
 // runCheck(service) -> {ok, items}; it must record the result (recordVerified).
 export async function runFinish({ runCheck }, task) {
+  const { verified: before = {}, lastCheckedAt: previousCheckedAt = null } = readState();
   const dir = projectsDir(readState());
   if (dir) mkdirSync(dir, { recursive: true, mode: 0o755 });
   else task.line('The projects folder must be inside your home folder, so it was not created.');
@@ -49,15 +72,22 @@ export async function runFinish({ runCheck }, task) {
   }
   task.progress(list.length, list.length, '');
   const files = writeMemoryFiles(readState());
-  const s = patchState({ status: { memory: 'done' } });
+  // Only main writes lastCheckedAt (patchStateFromUi drops it).
+  const s = patchState({ status: { memory: 'done' }, lastCheckedAt: new Date().toISOString() });
+  const connected = list.filter((k) => isVerified(s, k));
+  const waiting = list.filter((k) => details[k] && waitingOnly(details[k]));
   return {
-    connected: list.filter((k) => isVerified(s, k)),
+    connected,
     notYet: list.filter((k) => !isVerified(s, k)),
     details,
     // The domain path "left as it is": list it as untouched, not as Connected.
     untouchedDomain: list.includes('domain') && s.domain?.name && !dnsOnCloudflare(s) ? s.domain.name : null,
-    waiting: list.filter((k) => details[k] && waitingOnly(details[k])),
+    waiting,
     files: files.map(tilde),
     projectsDir: dir ? tilde(dir) : null,
+    // When "Check everything and save" last finished before this run (null the first time),
+    // and what changed since then (nothing the first time).
+    previousCheckedAt,
+    ...(previousCheckedAt ? changesSince(before, list, connected, waiting) : { stopped: [], nowWorking: [] }),
   };
 }

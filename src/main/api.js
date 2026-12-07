@@ -17,10 +17,11 @@ import { MAC_RETRY, MAC_START_ACTIONS, homebrewNeedsTerminal, macJobSpec, realMa
 import { ACCOUNT_FIELDS, LOGIN_SERVICES, accountService, accountWhoami, gitIdentity, loginEnv, loginJobSpec } from './core/logins.js';
 import { setIds, storeKey, TEAM_TYPES } from './core/apple.js';
 import { domainArg, fetchZoneId, onCloudflare, readSecretValue, realNameservers, realWhois, registrarDefaults } from './core/domain.js';
-import { runFinish, markWaiting } from './core/finish.js';
+import { runFinish, markWaiting, internetReachable } from './core/finish.js';
 import { diagnosticsText } from './core/diagnostics.js';
 import { PlainError } from './core/errors.js';
 import { isAllowedExternalUrl } from './external.js';
+import { TEST_PAGE_KEY, deploySpec, runTestDeploy } from './core/deploy.js';
 
 // Dev and tests: the repo copy. The app passes its unpacked copy.
 const REPO_SCRIPTS = fileURLToPath(new URL('../../resources/scripts/', import.meta.url));
@@ -98,9 +99,11 @@ function realEdges(deps) {
     dnsCompare: (d, ns) => plain(() => dnsCompare(d, ns)),
     pickKey: deps.pickKeyFile || null,
     zoneId: (domain, token) => fetchZoneId(domain, token),
+    deploySpec: (dir) => deploySpec(dir, { env: childEnvFor() }),
     macVersion: async () => (await run('sw_vers', ['-productVersion'], { timeout: 5000 })).stdout.trim(),
     openExternal: deps.openExternal || (async () => { throw new PlainError("Links can't be opened here."); }),
     openPath: deps.openPath || (async () => {}),
+    online: () => internetReachable(),
   };
 }
 
@@ -196,7 +199,12 @@ export function createApi(deps = {}) {
     'view.get': { args: none, run: async () => view() },
     'state.patch': {
       args: shape({ patch: object() }, ['patch']),
-      run: async ({ patch }) => { await plain(() => patchStateFromUi(patch)); return view(); },
+      run: async ({ patch }) => {
+        // cloudflare.testPage is written only by a real test page deploy (testPage.start).
+        if (isPlainObject(patch.cloudflare) && Object.hasOwn(patch.cloudflare, 'testPage')) throw bad('"cloudflare.testPage" can\'t be set');
+        await plain(() => patchStateFromUi(patch));
+        return view();
+      },
     },
     'secret.set': {
       args: shape({ name: oneOf(SECRET_NAMES), value: str({ max: 4096 }) }, ['name', 'value']),
@@ -310,8 +318,21 @@ export function createApi(deps = {}) {
         return { added };
       },
     },
-    'finish.run': { args: none, run: async () => jobs.startTask('finish', (task) => runFinish({ runCheck }, task)) },
+    'finish.run': {
+      args: none,
+      // No internet: run nothing, so no step loses its ✓ and memory isn't rewritten.
+      run: async () => ((await edges.online())
+        ? jobs.startTask('finish', (task) => runFinish({ runCheck }, task))
+        : { offline: true }),
+    },
     'finish.result': { args: none, run: async () => jobs.get('finish')?.result ?? null },
+    'testPage.start': {
+      args: shape({ restart: bool() }),
+      run: async ({ restart }) => {
+        if (restart) jobs.reset(TEST_PAGE_KEY);
+        return jobs.startTask(TEST_PAGE_KEY, (task) => runTestDeploy({ spec: edges.deploySpec }, task));
+      },
+    },
     'profile.get': { args: none, run: async () => ({ text: renderProfile(readState()) }) },
     'calendar.railwayReminder': {
       args: none,
@@ -328,7 +349,7 @@ export function createApi(deps = {}) {
     'external.open': {
       args: shape({ url: str({ max: 2048, min: 1 }) }, ['url']),
       run: async ({ url }) => {
-        if (!isAllowedExternalUrl(url)) throw new PlainError('ShipKit only opens a short list of known websites, and this link isn\'t one of them.');
+        if (!isAllowedExternalUrl(url, { testPageUrl: readState().cloudflare?.testPage?.url })) throw new PlainError('ShipKit only opens a short list of known websites, and this link isn\'t one of them.');
         await edges.openExternal(url);
         return { opened: true };
       },

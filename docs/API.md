@@ -32,16 +32,17 @@ The renderer always goes through `src/renderer/api.js`: `call(name, args) → Pr
 | `dns.snapshot` | `{ domain }` | `{ snapshot }` | |
 | `dns.compare` | `{ domain, ns }` | `{ rows, problems }` | |
 | `claude.allowChecks` | – | `{ added }` | Opt-in read-only allow rules. |
-| `finish.run` | – | `JobView`-like progress then `{ connected: [..], notYet: [..], files: [..] }` via `finish.result` | Creates projects folder, runs all checks with `--record`, writes memory files. |
-| `finish.result` | – | last finish result or null | |
+| `finish.run` | – | `JobView`-like progress then `{ connected: [..], notYet: [..], files: [..] }` via `finish.result`; or `{ offline: true }` | First a quick internet probe (one DNS lookup, 3 s; mock: `online` edge). No internet → `{ offline: true }` and nothing runs: no checks, no status or memory changes. Otherwise creates projects folder, runs all checks with `--record`, writes memory files, sets `status.memory = 'done'` and `lastCheckedAt` (main only; `state.patch` drops `lastCheckedAt`). The renderer calls it by itself once per app open when `status.memory === 'done'` (the checkup). |
+| `finish.result` | – | last finish result or null | Also `previousCheckedAt` (the `lastCheckedAt` before this run, or null), `stopped` (verified before, failing now and not only waiting) and `nowWorking` (failing before, passing now); both empty when `previousCheckedAt` is null. |
+| `testPage.start` | `{ restart? }` | `JobView` (key `test-page`) | Writes `<projectsDir>/shipkit-test-page/` (inside HOME only), runs `wrangler deploy` there, and only if it printed `https://shipkit-test-page.<subdomain>.workers.dev` saves `cloudflare.testPage = { url, at }`. Failure → `reason` in plain words, nothing saved. `state.patch` refuses `cloudflare.testPage`. |
 | `profile.get` | – | `{ text }` | For the Cursor/Codex copy button. |
 | `calendar.railwayReminder` | – | `{ path }` | Writes an `.ics` for trial day 25 and opens it. |
-| `external.open` | `{ url }` | `{ opened }` | Allowlist in `src/main/external.js`; anything else rejects. |
+| `external.open` | `{ url }` | `{ opened }` | Allowlist in `src/main/external.js`, plus exactly the saved `cloudflare.testPage.url` (never the rest of workers.dev); anything else rejects. |
 | `diagnostics.get` | – | `{ text }` | App version, macOS, arch, check output; redacted. |
 
 ### Mock mode (dev and tests only)
 
-`SHIPKIT_MOCK=1 npm run devserver` (optionally `SHIPKIT_MOCK_SCENARIO=<name>`) replaces everything that would touch real accounts, installers or the network with scripted fakes that still go through the real state, secrets and profile code in a temp HOME: installs "finish" after a few seconds with progress, logins print a fake code then succeed or fail per scenario, checks pass or fail per scenario, whois/dig return canned answers. Scenarios at minimum: `happy` (everything succeeds), `fail-logins` (logins and their checks fail), `fresh-mac` (nothing installed), `waiting-apple`. `POST /api/mock` `{ scenario }` switches at runtime for tests. The devserver must refuse to start without an explicit temp `HOME` unless `--real-home` is passed.
+`SHIPKIT_MOCK=1 npm run devserver` (optionally `SHIPKIT_MOCK_SCENARIO=<name>`) replaces everything that would touch real accounts, installers or the network with scripted fakes that still go through the real state, secrets and profile code in a temp HOME: installs "finish" after a few seconds with progress, logins print a fake code then succeed or fail per scenario, checks pass or fail per scenario, whois/dig return canned answers. Scenarios at minimum: `happy` (everything succeeds), `fail-logins` (logins and their checks fail), `fresh-mac` (nothing installed), `waiting-apple`, `returning` (setup saved two weeks ago with everything connected and Railway on its trial; the GitHub login has since expired), `returning-offline` (the same, with no internet). `POST /api/mock` `{ scenario }` switches at runtime for tests. The devserver must refuse to start without an explicit temp `HOME` unless `--real-home` is passed.
 
 ## Renderer structure
 
