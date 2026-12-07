@@ -80,7 +80,7 @@ async function runFinish(ctx) {
 
 const CORE = ['prereqs', 'github', 'cloudflare'];
 const WAIT_NAME = { apple: 'Waiting for Apple', domain: 'Waiting for Cloudflare' };
-const NEXT_PHRASE = 'Setup’s done — do the test deploy.';
+const NEXT_PHRASE = 'Setup’s done — put a test page online for me.';
 
 // Reason lines for a service from finish.result.details[service].items (what isn't working).
 function reasons(id) {
@@ -117,7 +117,7 @@ function results(ctx) {
     waiting.length ? h('div', null,
       h('h3', null, 'Waiting on someone else'),
       h('ul', { class: 'result-list waiting' }, waiting.map((c) => h('li', null,
-        h('span', null, h('b', null, (c.id === 'apple' && (st(ctx.view).apple || {}).owner === 'other' ? 'Waiting for the owner' : WAIT_NAME[c.id]) || `Waiting: ${c.name}`), ` — ${c.name}`),
+        h('span', null, h('b', null, (c.id === 'apple' && (st(ctx.view).apple || {}).owner === 'other' ? 'Waiting for the owner to add you to Apple' : WAIT_NAME[c.id]) || `Waiting: ${c.name}`), ` — ${c.name}`),
         ...reasons(c.id).map((r) => h('span', { class: 'result-reason' }, r.text)),
         SERVICE_STEP[c.id] ? button('Open this step', () => ctx.goto(SERVICE_STEP[c.id]), { kind: 'link' }) : null))),
       para({ class: 'sk-hint' }, 'This is normal and nothing is wrong — it doesn’t stop your setup from counting as finished. Open ShipKit again once it’s through, and click Check everything again and save.')) : null,
@@ -159,7 +159,12 @@ function nextSteps(ctx) {
   return h('div', null,
     h('h3', null, 'What to do next'),
     noApp ? callout('info', 'Get the Claude app first',
-      para('The Claude app isn’t on this Mac yet. ', externalLink('Get the Claude app', 'https://claude.ai/download'), ', install it and sign in.'),
+      para('Claude Code, which Set up your Mac installed, is the part of Claude that does the work on your Mac. The Claude app is the window where you talk to it — a separate download, and it isn’t on this Mac yet.'),
+      steps([ // VERIFY against the current claude.ai/download
+        h('span', null, 'Open ', externalLink('claude.ai/download', 'https://claude.ai/download'), ' and download the Claude app for Mac.'),
+        'Open the downloaded file and drag Claude into your Applications folder.',
+        'Open Claude from your Applications folder and sign in.',
+      ]),
       para(CLAUDE_PLAN)) : null,
     steps([
       h('span', null, noApp ? 'Then open the ' : 'Open the ', h('b', null, 'Claude'), ' app and click ', h('b', null, 'Code'), '.'), // VERIFY wording vs current Claude app
@@ -193,10 +198,12 @@ export default {
         h('div', { class: 'sk-job-status' }, h('span', { class: 'sk-spinner', 'aria-hidden': 'true' }), h('span', null, run.label)),
         run.progress && run.progress.total ? para({ class: 'sk-hint' }, `${Math.min(run.progress.done + 1, run.progress.total)} of ${run.progress.total}`) : null)
       : h('div', { class: 'sk-row' }, button(result ? 'Check everything again and save' : 'Check everything and save', () => runFinish(ctx), { kind: result ? 'secondary' : 'primary' }));
-    const closeArea = result && !run && !fixFirst
+    const closeArea = result && !run
       ? h('div', { class: 'finish-close' },
-        para('Your setup is saved. Claude reads it every time you start something new. Open ShipKit again any time to change something.'),
-        h('div', { class: 'sk-row' }, button('Close ShipKit', () => ctx.close(), { kind: 'primary' })))
+        para(fixFirst
+          ? 'It’s safe to close ShipKit now — what works is saved. Open it again any time to fix the rest.'
+          : 'Your setup is saved. Claude reads it every time you start something new. Open ShipKit again any time to change something.'),
+        h('div', { class: 'sk-row' }, button('Close ShipKit', () => ctx.close(), { kind: fixFirst ? 'secondary' : 'primary' })))
       : null;
 
     const projects = isNew

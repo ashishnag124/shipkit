@@ -403,8 +403,8 @@ code, pre { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 .finish-close { margin-top: 18px; }
 
 /* ---------- round 4 fixes ---------- */
-.time-main, .time-wait { display: block; }
-.time-wait { font-size: 13px; margin-top: 2px; }
+.time-main, .time-wait, .time-note { display: block; }
+.time-wait, .time-note { font-size: 13px; margin-top: 2px; }
 .later-saved { background: var(--amber-soft); border-color: var(--amber-line); }
 .sk-browser-line .sk-browser-note { font-size: 14px; }
 .finish-help { margin-top: 14px; }

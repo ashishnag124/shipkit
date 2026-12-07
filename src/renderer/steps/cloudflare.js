@@ -75,7 +75,7 @@ export default {
         panel = jobPanel({
           key: 'login-cloudflare-device',
           start: (opts) => ctx.call('login.start', { service: 'cloudflare-device', ...(opts || {}) }),
-          labels: { start: 'Connect with a code', running: 'Waiting for you to approve in your browser…', done: 'Cloudflare is connected', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Connect with a code', causes },
+          labels: { start: 'Connect with a code', running: 'Waiting for you to approve in your browser…', done: '', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Connect with a code', causes },
           bigCode: true,
           onDone: refreshAfter,
           onUpdate: (job) => {
@@ -86,7 +86,7 @@ export default {
         panel = jobPanel({
           key: 'login-cloudflare',
           start: (opts) => ctx.call('login.start', { service: 'cloudflare', ...(opts || {}) }),
-          labels: { start: 'Connect Cloudflare', running: 'Waiting for you to click Allow in your browser…', done: 'Cloudflare is connected', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Connect Cloudflare', causes },
+          labels: { start: 'Connect Cloudflare', running: 'Waiting for you to click Allow in your browser…', done: '', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Connect Cloudflare', causes },
           bigCode: false,
           onDone: refreshAfter,
           onUpdate: (job) => {

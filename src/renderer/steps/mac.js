@@ -32,10 +32,9 @@ function wantedTools(s) {
 }
 
 // An install that stopped may have put some tools on the Mac already, so the failure box
-// says that instead of "nothing was changed". This step has no "Finish this later".
+// says that instead of "nothing was changed".
 const MAC_FAIL = {
   unchanged: 'Your website and email weren’t touched. Anything already installed stays installed, and trying again carries on from there.',
-  stuck: 'Still not working? Click Help → Copy diagnostics, and send it to someone who helps you with computers.',
 };
 
 const BREW_INTEL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
@@ -140,8 +139,8 @@ function intelSteps() {
       para('On this kind of Mac (one with an Intel chip), Homebrew can only be installed from ', term(...GLOSSARY.terminal),
         '. It’s the official command from brew.sh, and it’s the only time ShipKit asks you to use Terminal.')),
     steps([
-      'Open Terminal: press ⌘ and Space together, type Terminal, and press Return.',
-      h('span', null, 'Click Copy below, click in the Terminal window, press ⌘V, then Return.', code(BREW_INTEL)),
+      'Open Terminal: hold the Command key (⌘) and press Space, type Terminal, and press Return.',
+      h('span', null, 'Click Copy below, click in the Terminal window, hold the Command key and press V to paste, then press Return.', code(BREW_INTEL)),
       'When it asks for a password, type the password you use to unlock this Mac. Nothing appears while you type — that’s normal. Press Return.',
       'When it says “Press RETURN/ENTER to continue”, press Return. It then works for several minutes.',
       'When it’s finished, close Terminal. This row turns green by itself; then click Install everything again.',
@@ -219,6 +218,9 @@ function drawButton(ctx) {
         done: 'Installed.',
         failed: 'The install stopped before it finished',
         retry: 'Install everything',
+        // The chain's own count (clt, Homebrew, each tool, …) isn't the rows or the tool names
+        // on screen, so the line says only what is happening now; the rows show the rest.
+        count: false,
         ...MAC_FAIL,
       },
     });

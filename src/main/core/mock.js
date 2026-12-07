@@ -41,8 +41,8 @@ function fakeProcess(steps, delay) {
     if (killed) return;
     const step = steps[i++];
     if (!step) return;
+    step.then?.();
     if ('exit' in step) {
-      step.then?.();
       proc.emit('close', step.exit);
       return;
     }
@@ -98,7 +98,8 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
         const all = [...formulae, ...npm];
         const steps = [];
         all.forEach((f, n) => {
-          steps.push({ out: `progress ${n} ${all.length} ${f}`, wait: 0 }, { out: `${f} installing` }, { out: `${f} ok`, wait: 0 });
+          // Each tool shows as installed as soon as it's done, as mac_setup.sh status would.
+          steps.push({ out: `progress ${n} ${all.length} ${f}`, wait: 0 }, { out: `${f} installing` }, { out: `${f} ok`, wait: 0, then: () => world.installed.add(TOOL_ID[f] || f) });
         });
         // mac_setup.sh tools runs shellenv first.
         steps.push({ out: `progress ${all.length} ${all.length} -`, wait: 0 }, done([...all.map((f) => TOOL_ID[f] || f), 'shellenv']));
@@ -204,11 +205,17 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
         if (/^[a-f0-9]{32}$/i.test(d.zoneId || '')) ok('Zone ID saved'); else bad("ShipKit hasn't found your domain on Cloudflare yet — open the Domain step and click Look again");
         break;
       }
-      case 'apple':
-        if (world.scenario === 'waiting-apple') bad(appleWaitLine(s.apple || {}));
+      case 'apple': {
+        // Like check_setup.sh: with no key saved, the state's "still waiting for access" is the one line.
+        const ap = s.apple || {};
+        const noAccess = ap.owner === 'other' ? ap.invited !== true
+          : ap.owner === 'company' ? ap.approved !== true && ap.invited !== true : ap.approved !== true;
+        const noKey = !secrets.ASC_KEY_ID && !secrets.ASC_ISSUER_ID && !secrets.ASC_KEY_PATH;
+        if (world.scenario === 'waiting-apple' || (noKey && noAccess)) bad(appleWaitLine(ap));
         else if (secrets.ASC_KEY_ID && secrets.ASC_ISSUER_ID && secrets.ASC_KEY_PATH) ok('App Store Connect key works');
         else bad('App Store Connect key: not saved yet — add it in the iPhone step');
         break;
+      }
       case 'xcode': world.installed.has('xcode') ? ok('Xcode 26.1 installed and selected') : bad('Xcode: not installed yet — click Open Xcode in the App Store in the iPhone step'); break;
       case 'memory': {
         let text = '';
@@ -246,7 +253,8 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
   }
 
   // Who the person is logged in as, once logged in (see api.js recordAccount).
-  const ACCOUNTS = { cloudflare: 'linda@example.com', railway: 'linda@example.com', expo: 'linda' };
+  // Neutral example identities: the same for every persona's run.
+  const ACCOUNTS = { cloudflare: 'you@example.com', railway: 'you@example.com', expo: 'your-name' };
   async function whoami(service) {
     return world.loggedIn.has(service) ? ACCOUNTS[service] ?? null : null;
   }

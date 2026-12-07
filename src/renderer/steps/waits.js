@@ -18,14 +18,14 @@ const ITEMS = ['appleEnroll', 'xcodeDownload'];
 
 let xcodeNote = '';
 
-function answerRow(ctx, key, value, startedLabel = 'I’ve started it') {
+function answerRow(ctx, key, value, startedLabel = 'I’ve started it', startedKind = 'primary') {
   if (value) {
     return h('div', { class: 'sk-row' },
       h('span', { class: `wait-answer ${value}` }, value === 'started' ? '✓ Started' : 'Later — ShipKit will remind you'),
       button('Change', async () => { await ctx.patch({ status: { ticks: { [key]: null } } }); ctx.rerender(); }, { kind: 'link' }));
   }
   return h('div', { class: 'sk-row' },
-    button(startedLabel, async () => { await ctx.patch({ status: { ticks: { [key]: 'started' } } }); ctx.rerender(); }),
+    button(startedLabel, async () => { await ctx.patch({ status: { ticks: { [key]: 'started' } } }); ctx.rerender(); }, { kind: startedKind }),
     button('I’ll do it later', async () => { await ctx.patch({ status: { ticks: { [key]: 'later' } } }); ctx.rerender(); }, { kind: 'secondary' }));
 }
 
@@ -96,9 +96,10 @@ export default {
             await ctx.call('mac.start', { action: 'xcode' });
             xcodeNote = 'The App Store should now show Xcode. Click Get (or the cloud icon), then Install. You can keep going here while it downloads.';
             ctx.rerender();
-          }, { kind: 'secondary' })),
+          }, { kind: xcodeNote || t.xcodeDownload ? 'secondary' : 'primary' })),
         xcodeNote ? para({ class: 'sk-hint', role: 'status' }, xcodeNote) : null,
-        answerRow(ctx, 'xcodeDownload', t.xcodeDownload)),
+        // The real action (open the App Store) is the filled button until it has been clicked.
+        answerRow(ctx, 'xcodeDownload', t.xcodeDownload, undefined, xcodeNote ? 'primary' : 'secondary')),
 
       ctx.level === 'new'
         ? details('What if I close ShipKit while I wait?', para('That’s fine. Everything is saved. When you open ShipKit again it brings you back to whatever is still waiting.'))

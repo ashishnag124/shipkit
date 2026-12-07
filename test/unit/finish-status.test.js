@@ -70,7 +70,24 @@ test('waiting-apple: the wait line names whoever is being waited on and is flagg
   }
   // A real problem is never a wait.
   const happy = createApi({ mock: createMock({ scenario: 'happy', delayMs: 1 }) });
+  await happy.call('state.patch', { patch: { plans: { ios: 'now' }, apple: { owner: 'me', approved: true } } });
   assert.equal((await happy.call('check.run', { service: 'apple' })).items[0].waiting, undefined);
+});
+
+test('R5-5: after "Not yet" (no key saved) the apple check is a wait in every scenario, like check_setup.sh', async () => {
+  const mock = createMock({ scenario: 'happy', delayMs: 1 });
+  const api = createApi({ mock });
+  await api.call('state.patch', { patch: { plans: { data: 'none', ios: 'now', iosPath: 'native' }, apple: { owner: 'other', invited: false } } });
+  const r = await finish(api);
+  assert.ok(r.notYet.includes('apple'));
+  assert.deepEqual(r.waiting, ['apple']);
+  assert.match(r.details.apple.items[0].text, /the owner hasn't added you to their Apple team yet/);
+  assert.equal(r.details.apple.items[0].waiting, true);
+  // Once he says he's on the team, the missing key is his to do again: not a wait.
+  await api.call('state.patch', { patch: { apple: { invited: true } } });
+  const c = await api.call('check.run', { service: 'apple' });
+  assert.equal(c.items[0].text, 'App Store Connect key: not saved yet — add it in the iPhone step');
+  assert.equal(c.items[0].waiting, undefined);
 });
 
 test('waitingOnly needs every ❌ to be a waiting one', () => {
@@ -196,8 +213,8 @@ test('mock check lines say what to do, and Cloudflare shows the recorded email',
   }
   mock.world().loggedIn.add('cloudflare');
   const cf = await api.call('check.run', { service: 'cloudflare' });
-  assert.deepEqual(cf.items, [{ status: 'ok', text: 'Cloudflare: logged in as linda@example.com' }]);
-  assert.equal(lib.readState().cloudflare.email, 'linda@example.com');
+  assert.deepEqual(cf.items, [{ status: 'ok', text: 'Cloudflare: logged in as you@example.com' }]);
+  assert.equal(lib.readState().cloudflare.email, 'you@example.com');
   // happy domain: nameservers active, then the token and Zone ID are checked
   const d = (await api.call('check.run', { service: 'domain' })).items.map((i) => i.text);
   assert.deepEqual(d, ['Domain example.com: active on Cloudflare', 'Cloudflare DNS token: not saved yet — save it in the Domain step', "ShipKit hasn't found your domain on Cloudflare yet — open the Domain step and click Look again"]);

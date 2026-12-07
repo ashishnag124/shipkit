@@ -56,7 +56,7 @@ export const COST = {
   claude: { what: 'Claude', price: 'Needs a paid Claude plan (you may already have one)' },
   github: { what: 'GitHub (stores your code)', price: 'Free' },
   cloudflare: { what: 'Cloudflare (puts websites online)', price: 'Free' },
-  cloudflareData: { what: 'Cloudflare D1 (saves simple data)', price: 'Free' },
+  cloudflareData: { what: 'Cloudflare database (keeps simple things like orders or sign-ups)', price: 'Free' },
   domainBuy: { what: 'A new domain, bought through Cloudflare', price: 'About $10–15 a year', card: true }, // VERIFY
   domainOwned: { what: 'Your domain', price: 'No new cost — you keep paying whoever you pay now' },
   railway: { what: 'Railway (servers and databases)', price: 'Free for 30 days, then $0 (sleeps when idle) or $5 a month', note: true }, // VERIFY
@@ -123,9 +123,9 @@ export const UNEXPECTED = 'Something unexpected went wrong. Your progress so far
 export const BROWSER_NOTE = 'This opens in your browser. When you’re done there, come back to ShipKit.';
 export const COME_BACK_NOTE = 'When you’ve finished on the page in your browser, come back to this ShipKit window.';
 export const JOB_FAILED = 'That didn’t work this time. It’s safe to try again.';
-// Under every failure box (jobPanel), and from the second failure of the same job in one visit.
+// Under every failure box (jobPanel), and from the second failure of the same job (with a Copy diagnostics button).
 export const JOB_UNCHANGED = 'Nothing on your Mac, your website or your email was changed.';
-export const JOB_STUCK = 'Still not working? Click Finish this later, then Help → Copy diagnostics, and send it to someone who helps you with computers.';
+export const JOB_STUCK = 'Still not working? Click Copy diagnostics just below, then paste it into a message to someone who helps you with computers.';
 export const LATER_SAVED = 'Saved for later — it’s marked with an amber dot, and ShipKit will bring you back to it.';
 export const HELPER_NOTE = 'If you’re stuck, click “Copy diagnostics” and paste it into a message to whoever is helping you. It contains no passwords or keys.';
 

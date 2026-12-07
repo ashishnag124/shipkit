@@ -123,9 +123,9 @@ export function checkNow(ctx, service, label = 'Check now') {
   const box = h('div', { class: 'sk-check-result' });
   const show = (r) => {
     if (!r) return;
-    box.replaceChildren(
-      r.ok ? callout('success', 'This part works.') : callout('pending', 'Not working yet:'),
-      checkList(r.items || []));
+    // The reasons sit inside the box they belong to.
+    box.replaceChildren(r.ok ? callout('success', 'This part works.', checkList(r.items || []))
+      : callout('pending', 'Not working yet:', checkList(r.items || [])));
   };
   show(lastChecks.get(service));
   const run = asyncButton(label, async () => {

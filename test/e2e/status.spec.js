@@ -4,7 +4,7 @@ import {
   open, welcome, answerPlans, next, connect, expectStep, expectPassed, continueBtn, laterLink, radio, navItem, heading, seed,
 } from './helpers.js';
 
-const NEXT_PHRASE = 'Setup’s done — do the test deploy.';
+const NEXT_PHRASE = 'Setup’s done — put a test page online for me.';
 
 // The "## Connected" section of the rendered profile, up to the next heading.
 const section = (md, title) => {
@@ -47,7 +47,7 @@ test.describe('fail-logins', () => {
     await expect(dot(page, 'GitHub')).not.toHaveText('✓');
 
     await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
-    await expect(box).toContainText('Still not working? Click Finish this later, then Help → Copy diagnostics', { timeout: 10_000 });
+    await expect(box).toContainText('Still not working? Click Copy diagnostics just below', { timeout: 10_000 });
     await expect(body.locator('.sk-callout-attention')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Connect GitHub', exact: true })).toHaveCount(1);
     await expect(continueBtn(page)).toHaveCount(0);
@@ -95,10 +95,12 @@ test.describe('fail-logins', () => {
       await expect(results.locator('ul.connected')).not.toContainText(name);
     }
     await expect(results.locator('ul.connected')).toContainText('Tools on your Mac');
-    // No "do the test deploy" while services fail; the main button is "Fix this", not Close.
+    // No test page while services fail; the main button is "Fix this", and Close is the quiet
+    // second one with a "safe to close" line (R5-4).
     await expect(page.getByText(NEXT_PHRASE)).toHaveCount(0);
     await expect(page.locator('#step-body')).toContainText('Finish GitHub first');
-    await expect(page.getByRole('button', { name: 'Close ShipKit' })).toHaveCount(0);
+    await expect(page.locator('#step-body .finish-close')).toContainText('It’s safe to close ShipKit now');
+    await expect(page.getByRole('button', { name: 'Close ShipKit' })).toHaveClass(/sk-btn-secondary/);
     await expect(notYet.locator('li', { hasText: 'GitHub' }).getByRole('button', { name: 'Fix this' })).toHaveClass(/sk-btn-primary/);
     await expect(page.locator('#step-body .sk-btn-primary')).toHaveCount(1);
     // Something isn't working: no ✓ for Save & finish, and a quiet way to ask for help.
@@ -243,6 +245,14 @@ test.describe('waiting-apple', () => {
     await next(page, 'What you’ll build');
     await answerPlans(page, ['No — just web pages for now', 'Yes, set it up now', 'The simple way (Expo)', 'Just me', 'No, and I don’t need one now']);
     await next(page, 'Start the long waits');
+    // R5-8: the real action is the filled button; "I've started it" for Xcode is the quiet one until then.
+    const openXcode = page.getByRole('button', { name: 'Open Xcode in the App Store' });
+    const xcodeStarted = page.locator('.wait-item', { has: openXcode }).getByRole('button', { name: 'I’ve started it' });
+    await expect(openXcode).toHaveClass(/sk-btn-primary/);
+    await expect(xcodeStarted).toHaveClass(/sk-btn-secondary/);
+    await openXcode.click();
+    await expect(openXcode).toHaveClass(/sk-btn-secondary/);
+    await expect(xcodeStarted).toHaveClass(/sk-btn-primary/);
     for (let i = 0; i < 2; i++) {
       await page.getByRole('button', { name: 'I’ve started it' }).first().click();
       await expect(page.getByText('✓ Started')).toHaveCount(i + 1);
@@ -309,7 +319,7 @@ test.describe('fail-logins (round 4)', () => {
     await expect(page.getByRole('button', { name: 'Try the code method instead' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Connect Cloudflare', exact: true }).click();
-    await expect(box).toContainText('Still not working? Click Finish this later, then Help → Copy diagnostics', { timeout: 10_000 });
+    await expect(box).toContainText('Still not working? Click Copy diagnostics just below', { timeout: 10_000 });
     await expect(boxes).toHaveCount(1); // never two stacked boxes (REVIEWS R4-3)
     await expect(page.getByRole('button', { name: 'Try the code method instead' })).toHaveCount(1);
     await expect(continueBtn(page)).toHaveCount(0);
@@ -448,6 +458,11 @@ test.describe('fresh-mac (round 4)', () => {
     const getApp = page.locator('#step-body .sk-callout', { hasText: 'Get the Claude app first' });
     await expect(getApp).toBeVisible();
     await expect(getApp).toContainText('Claude Code needs a paid Claude plan');
+    // R5-2: why "Claude Code ✓" and "no Claude app" aren't a contradiction, and how to install it.
+    await expect(getApp).toContainText('The Claude app is the window where you talk to it — a separate download');
+    await expect(getApp.locator('ol li')).toHaveCount(3);
+    await expect(getApp).toContainText('drag Claude into your Applications folder');
+    await expect(page.locator('#step-body')).not.toContainText('test deploy');
     await expect(page.locator('#step-body')).toContainText('Then open the Claude app and click Code.');
   });
 });
@@ -493,4 +508,84 @@ test('domain: the sidebar names Cloudflare as a wait only while the domain reall
   await expect(page.locator('body.ready')).toHaveCount(1);
   await expect(page.locator('#time-left-side')).not.toContainText('Cloudflare');
   await expect(wait).toHaveCount(0);
+});
+
+// ---------- added for the round-5 changes ----------
+
+test.describe('round 5: iPhone and finish', () => {
+  const IPHONE = { data: 'none', ios: 'now', iosPath: 'expo' };
+  const saveFor = (page, field) => page.locator('.sk-field', { has: field }).getByRole('button', { name: 'Save', exact: true });
+
+  test('R5-6: "Yes, I accepted" is only what he said — no ✓ for the team until the real key check passes', async ({ page, server }) => {
+    await server.call('state.patch', { patch: { apple: { owner: 'other' } } });
+    await seed(page, server, { name: 'Raj', level: 'comfortable', plans: IPHONE, done: ['waits', 'mac', 'github', 'cloudflare'] });
+    await expectStep(page, 'iPhone apps');
+    await page.getByRole('button', { name: 'Connect Expo', exact: true }).click();
+    await expect(page.getByText('Expo and Xcode are ready.')).toBeVisible({ timeout: 10_000 });
+    await radio(page, 'Yes, I accepted their invitation').click();
+    const body = page.locator('#step-body');
+    await expect(body.getByText('You said the owner added you — ShipKit checks this once the key is in.')).toBeVisible();
+    await expect(body.getByText('You\'re on the owner\'s Apple team.')).toHaveCount(0);
+    await expect(body).toContainText('If Apple asks you to enroll or pay, or you can\'t find Membership details, stop — the owner hasn\'t added you yet. Click Finish this later.');
+
+    const team = page.getByRole('textbox', { name: 'Team ID' });
+    await team.fill('A1B2C3D4E5');
+    await saveFor(page, team).click();
+    const issuer = page.getByRole('textbox', { name: 'Issuer ID' });
+    await expect(issuer).toHaveAttribute('placeholder', /^Looks like: /);
+    await issuer.fill('57246542-96fe-1a63-e053-0824d011072a');
+    await saveFor(page, issuer).click();
+    await expect(body.getByText('You\'re on the owner\'s Apple team.')).toHaveCount(0);
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Choose the key file…' }).click();
+    await (await chooser).setFiles({ name: 'AuthKey_MOCK123456.p8', mimeType: 'application/octet-stream', buffer: Buffer.from('-----BEGIN PRIVATE KEY-----\nMOCK\n-----END PRIVATE KEY-----\n') });
+    // The real check passed: now, and only now, the ✓.
+    await expect(page.getByText('The Apple key works.')).toBeVisible({ timeout: 10_000 });
+    await expect(body.locator('.sk-done-line', { hasText: 'You\'re on the owner\'s Apple team.' })).toContainText('✓');
+    await expect(body.getByText(/^You said the owner added you/)).toHaveCount(0);
+  });
+
+  test('R5-5: after "Not yet" the finish screen lists the owner as a wait, with no Fix this and no time left', async ({ page, server }) => {
+    for (const svc of ['github', 'cloudflare', 'expo']) await loginViaApi(server, svc);
+    await server.call('state.patch', { patch: { apple: { owner: 'other' } } });
+    await seed(page, server, { name: 'Raj', level: 'comfortable', plans: IPHONE, done: ['waits', 'mac', 'github', 'cloudflare'] });
+    await expectStep(page, 'iPhone apps');
+    await radio(page, 'Not yet').click();
+    await expect(page.getByText('Waiting for the owner.')).toBeVisible();
+    await laterLink(page).click();
+    await expectStep(page, 'Save & finish');
+    await page.getByRole('button', { name: 'Check everything and save' }).click();
+    const results = page.locator('#finish-results');
+    const row = results.locator('ul.waiting li', { hasText: 'App Store Connect key' });
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(row).toContainText('Waiting for the owner to add you to Apple');
+    await expect(row.getByRole('button', { name: 'Fix this' })).toHaveCount(0);
+    await expect(results.locator('ul.notyet')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Fix this' })).toHaveCount(0);
+    await expect(dot(page, 'Save & finish')).toHaveText('✓');
+    // Nothing left for him to do: no "of your time left".
+    await expect(page.locator('#time-left-side .time-main')).not.toContainText('of your time left');
+  });
+});
+
+test.describe('round 5: Xcode on the iPhone step', () => {
+  test.use({ scenario: 'fresh-mac' });
+  const IPHONE = { data: 'none', ios: 'now', iosPath: 'native' };
+
+  test('R5-7: Xcode missing → the reason sits inside the box, without "in the iPhone step"; calm line if he started the download', async ({ page, server }) => {
+    await seed(page, server, { name: 'Raj', level: 'comfortable', plans: IPHONE, done: ['waits', 'mac', 'github', 'cloudflare'] });
+    await expectStep(page, 'iPhone apps');
+    const body = page.locator('#step-body');
+    const box = body.locator('.sk-check .sk-callout-pending');
+    await expect(box).toContainText('Xcode: not installed yet — click Open Xcode in the App Store', { timeout: 10_000 });
+    await expect(box).toContainText('Not working yet');
+    await expect(body.locator('.sk-check')).not.toContainText('in the iPhone step');
+
+    // He said "I've started it" on the waits step: a calm grey line instead of amber.
+    await server.call('state.patch', { patch: { status: { ticks: { xcodeDownload: 'started' } } } });
+    await page.getByRole('button', { name: 'Check Xcode' }).click();
+    await expect(body.locator('.sk-check .sk-hint')).toHaveText('Still downloading? Come back when it\'s installed and click Check Xcode.');
+    await expect(box).toHaveCount(0);
+    await expect(dot(page, 'iPhone apps')).not.toHaveText('✓');
+  });
 });

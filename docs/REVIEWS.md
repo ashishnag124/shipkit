@@ -114,7 +114,9 @@ R4-9. Time estimate ("1 hour 25 minutes of clicking") repeated on every screen a
 
 Bugs (both): "Save & finish" gets ✓ in the sidebar while services are failing; "Finishing touches" shows ready (and jargon) before anything is installed; empty-token error mentions "--clipboard"; final screen lists "Zone ID: not saved yet — get it in the Domain step" though that step no longer shows a Zone ID; resume banner says "you chose to finish GitHub later" when a later check failed it; a connected header can sit above "not connected" after a login expires; a details block collapses on re-render; step heading slightly cut off after Continue.
 
-## Round 5 findings (after round 4 polish pass, mock mode, 2026-12-06) — open
+## Round 5 findings (after round 4 polish pass, mock mode, 2026-12-06) — fixed in code, not yet re-reviewed
+
+All items below were addressed on 2026-12-06 except R5-3 (accepted limit) and the 15-step length of the GoDaddy part. A round 6 review has not been run.
 
 Linda 8/8/8, Raj 7/7/7. Linda finished the clean run alone and recovered from a GitHub login failure using only what was on screen. Raj finishes every step he can do himself; the Apple-side status contradictions keep him at 7.
 

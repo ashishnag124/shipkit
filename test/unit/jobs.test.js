@@ -127,7 +127,22 @@ test('a missing tool fails in plain words (real spawn, argument array)', async (
 });
 
 test('unknown job key gives state none', () => {
-  assert.deepEqual(createJobs().view('nope'), { key: 'nope', state: 'none', code: null, url: null, tail: '', seconds: 0, progress: null, reason: null, waitingOn: null });
+  assert.deepEqual(createJobs().view('nope'), { key: 'nope', state: 'none', code: null, url: null, tail: '', seconds: 0, progress: null, reason: null, waitingOn: null, failures: 0 });
+});
+
+test('failures are counted per key across restarts (for "Still not working?" after a reload); a stop doesn\'t count', async () => {
+  const jobs = createJobs();
+  await startFake(jobs, 'login-github').exit(1);
+  assert.equal(jobs.view('login-github').failures, 1);
+  jobs.reset('login-github');
+  assert.equal(jobs.view('login-github').failures, 1);
+  await startFake(jobs, 'login-github').exit(1);
+  assert.equal(jobs.view('login-github').failures, 2);
+  startFake(jobs, 'login-github');
+  jobs.cancel('login-github');
+  await tick();
+  assert.equal(jobs.view('login-github').failures, 2);
+  assert.equal(jobs.view('login-cloudflare').failures, 0);
 });
 
 test('which() looks up PATH in JS', () => {

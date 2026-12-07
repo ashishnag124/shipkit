@@ -99,7 +99,26 @@ function xcodeBlock(ctx, view, expo) {
       'In the menu bar: **Xcode** → **Settings** → **Locations**. Next to **Command Line Tools**, choose **Xcode**. Your Mac may ask for your password.',
       ...(expo ? [] : ['Still in **Settings**, open **Accounts** → **+** → **Apple ID**, and sign in with the Apple ID on the developer team.']),
     ]),
-    checkNow(ctx, 'xcode', 'Check Xcode'));
+    xcodeCheck(ctx, view));
+}
+
+// "Check Xcode" with its result: the reasons sit inside the box, without "in the iPhone step"
+// (he is in it). Only "not installed yet" after he said he started the download: a calm line.
+function xcodeCheck(ctx, view) {
+  const r = ui.xcodeCheck || lastCheck('xcode');
+  const bad = r && !r.ok ? (r.items || []).filter((i) => i.status === 'bad').map((i) => String(i.text || '').replace(/ in the iPhone step/, '')) : [];
+  const started = ((st(view).status || {}).ticks || {}).xcodeDownload === 'started';
+  const result = !r ? ''
+    : r.ok ? callout('success', 'This part works.')
+      : started && bad.length && bad.every((t) => /not installed yet/.test(t))
+        ? para({ class: 'sk-hint', role: 'status' }, 'Still downloading? Come back when it\'s installed and click Check Xcode.')
+        : callout('pending', 'Not working yet', ...bad.map((t) => para(t)));
+  return h('div', { class: 'sk-check' },
+    asyncButton('Check Xcode', async () => {
+      ui.xcodeCheck = await ctx.call('check.run', { service: 'xcode' });
+      await ctx.refresh(); ctx.rerender();
+    }, { busyLabel: 'Checking…' }),
+    result);
 }
 
 function part1(ctx, view, expo) {
@@ -184,9 +203,21 @@ function notYetBox(ap, why) {
   return callout('attention', title, para(why), para(next));
 }
 
-function accessLine(ap) {
-  if (ap.invited === true) return group(ap) === 'other' ? 'You\'re on the owner\'s Apple team.' : 'You\'re on the company\'s Apple team.';
-  return group(ap) === 'company' ? 'Apple approved the company.' : 'Apple approved your account.';
+// ✓ only once the real apple check has passed; until then it is only what they told us.
+function accessLine(ap, works) {
+  if (works) {
+    if (ap.invited === true) return group(ap) === 'other' ? 'You\'re on the owner\'s Apple team.' : 'You\'re on the company\'s Apple team.';
+    return group(ap) === 'company' ? 'Apple approved the company.' : 'Apple approved your account.';
+  }
+  const said = ap.invited === true ? (group(ap) === 'other' ? 'the owner added you' : 'someone at the company added you')
+    : group(ap) === 'company' ? 'Apple approved the company' : 'Apple approved your account';
+  return `You said ${said} — ShipKit checks this once the key is in.`;
+}
+
+// What "asked to enroll or pay / no Membership details" means for them.
+function notAddedYet(ap) {
+  if (ap.invited === true) return group(ap) === 'other' ? 'the owner hasn\'t added you yet' : 'you haven\'t been added to the company\'s team yet';
+  return group(ap) === 'company' ? 'Apple hasn\'t approved the company yet' : 'Apple hasn\'t approved you yet';
 }
 
 function teamBlock(ctx, ap) {
@@ -212,7 +243,8 @@ function teamBlock(ctx, ap) {
   return h('div', { class: 'sk-sub' },
     h('h4', { class: 'sk-subhead' }, 'Your Team ID'),
     n.list([
-      h('span', null, 'Open ', externalLink('developer.apple.com/account', 'https://developer.apple.com/account'), org ? ' and sign in. If it asks which team, choose the business.' : ' and sign in.'),
+      h('span', null, 'Open ', externalLink('developer.apple.com/account', 'https://developer.apple.com/account'), org ? ' and sign in. If it asks which team, choose the business.' : ' and sign in.',
+        ` If Apple asks you to enroll or pay, or you can't find Membership details, stop — ${notAddedYet(ap)}. Click Finish this later.`),
       'Scroll to **Membership details** and copy the **Team ID** (10 letters and numbers). Paste it below and click **Save**.',
     ]),
     withSave(textField({ label: 'Team ID', value: ap.teamId || '', placeholder: 'A1B2C3D4E5', onchange: save }), save),
@@ -267,7 +299,7 @@ function keyBlock(ctx, view, ap) {
     issuerSaved && !ui.replaceIssuer
       ? h('p', null, 'Issuer ID: ', h('span', { class: 'sk-saved' }, 'Saved ✓'), ' ', button('Replace', () => { ui.replaceIssuer = true; ctx.rerender(); }, { kind: 'link' }))
       : withSave(textField({
-        label: 'Issuer ID', value: '', placeholder: '57246542-96fe-1a63-e053-0824d011072a',
+        label: 'Issuer ID', value: '', placeholder: 'Looks like: 57246542-96fe-…',
         hint: 'Copy it from the Team Keys page, not from Individual Keys.',
         onchange: saveIssuer,
       }), saveIssuer),
@@ -296,7 +328,9 @@ function part2(ctx, view, ap) {
       (ap.approved === false || ap.invited === false) ? waitingNote(ctx, view, ap) : '');
   }
   const works = isVerified(view, 'apple');
-  const kids = [doneLine(accessLine(ap), async () => { await ctx.patch({ apple: { approved: null, invited: null } }); ctx.rerender(); }, 'Change')];
+  const change = async () => { await ctx.patch({ apple: { approved: null, invited: null } }); ctx.rerender(); };
+  const kids = [works ? doneLine(accessLine(ap, true), change, 'Change')
+    : h('p', null, accessLine(ap, false), ' ', button('Change', change, { kind: 'link' }))];
   if (!part1Done(view) && !ui.keyNow && !works) {
     kids.push(para('Finish Part 1 first — or, if Xcode is still downloading, start this now.'),
       button('Do the Apple part now', () => { ui.keyNow = true; ctx.rerender(); }, { kind: 'secondary' }));
@@ -323,7 +357,8 @@ export default {
   },
   minutes(view) {
     let m = 0;
-    if (!isVerified(view, 'apple')) m += 15;
+    // While only waiting for access there is nothing for them to do on the key yet.
+    if (!isVerified(view, 'apple') && hasAccess(apple(view))) m += 15;
     if (isExpo(view) && !isVerified(view, 'expo')) m += 5;
     if (!isVerified(view, 'xcode')) m += 5;
     return m;

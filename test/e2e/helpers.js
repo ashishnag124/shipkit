@@ -78,16 +78,16 @@ export async function answerPlans(page, answers, { complete = true } = {}) {
 
 // GitHub / Cloudflare: "Yes, I have one" then the Connect button bound to the login job.
 // Before connecting there is no Continue button, only the quiet "Finish this later".
-// On success the login panel says so, then the shell checks by itself and the step shows
-// "✓ <site> is connected".
+// On success the shell checks by itself and the step shows "✓ <site> is connected" (once:
+// the login panel itself says nothing more).
 export async function connect(page, site, { expectOk = true } = {}) {
   await expect(continueBtn(page)).toHaveCount(0);
   await expect(laterLink(page)).toHaveText('Finish this later');
   await radio(page, 'Yes, I have one').click();
   await page.getByRole('button', { name: `Connect ${site}`, exact: true }).click();
   if (expectOk) {
-    await expect(page.locator('#step-body .sk-job-done', { hasText: `${site} is connected` })).toBeVisible({ timeout: 10_000 });
     await expectPassed(page, site);
+    await expect(page.getByText(`${site} is connected`)).toHaveCount(1);
   } else {
     await expect(page.locator('#step-body .sk-callout', { hasText: `${site} didn't connect` })).toBeVisible({ timeout: 10_000 });
   }

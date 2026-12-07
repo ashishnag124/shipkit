@@ -55,3 +55,12 @@ Calls made while building ShipKit that weren't already fixed in `HANDOFF.md` §2
 - **Notarization key:** a dedicated Team key; role per `docs/RELEASING.md` (Apple does not document the minimum role).
 - **Runner pinned to `macos-26`**, actions at `@v7`, Node 24. Sources and dates are listed at the bottom of `docs/RELEASING.md`.
 - **Open:** ask the person to move ShipKit to Applications when it is run from the DMG (updates and the shim path break otherwise); hold the restart-to-update prompt while an install job is running.
+
+## M4 — round 5 fixes (2026-12-06)
+
+- **A ✓ on the Apple team only after Apple's check passes.** Until then the iPhone step says "You said the owner added you — ShipKit checks this once the key is in." There is no earlier check: Apple's check needs the Issuer ID and the key file.
+- **Time left never goes up within a session** unless an answer adds a step, and then it says why. A step put off while waiting on someone else counts no minutes, even if part of it (such as the Xcode download) is still the person's to do; that part still shows under "Not working yet" on the finish screen.
+- **Install progress shows the label and bar, no "N of M".** The numbers counted different things from the rows on screen.
+- **"Copy diagnostics" sits inside the failure box from the second failure.** Failures are counted per job in the main process so the line survives a reload.
+- **Claude app install steps** on the finish screen (download from claude.ai/download, drag to Applications, sign in) are marked VERIFY; no plan name or price is stated.
+

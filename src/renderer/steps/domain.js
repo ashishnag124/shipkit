@@ -159,7 +159,7 @@ function nsCheckBlock(ctx, d) {
   else if (r && registrarStill(r) && ui.nsPressed.has(d.name)) {
     const reg = regName(r, d);
     result = callout('attention', `Not switched yet — ${reg || 'the company that holds your domain\'s name'} still has its own nameservers.`,
-      para(`If you haven't done the ${reg ? `${reg} ` : ''}steps above, do them now. If you have, it can take up to an hour; you can carry on with the next step meanwhile.`));
+      para(`Do the ${reg ? `${reg} ` : ''}steps above and save the new nameservers there. Only after you've saved them can it take up to an hour for this check to see the change; you can carry on with the next step meanwhile.`));
   } else if (r && d.nsCheckedAt && !registrarStill(r)) {
     result = callout('pending',
       h('b', null, 'Not switched yet. Waiting for Cloudflare (usually under an hour, sometimes longer).'),
@@ -258,7 +258,7 @@ function part2(ctx, view, d, n) {
     ]),
     secretField({
       name: 'CLOUDFLARE_DNS_API_TOKEN', label: 'Cloudflare DNS token', present: saved,
-      hint: 'Paste with ⌘V.',
+      hint: 'To paste, click in the box, then hold the Command key and press V.',
       onsaved: async () => { ui.zone.delete(d.name); await ctx.refresh(); ctx.rerender(); },
     }),
     saved ? zoneBlock(ctx, d) : '');

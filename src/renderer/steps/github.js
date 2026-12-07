@@ -85,14 +85,15 @@ export default {
         // Worded to survive small changes to GitHub's sign-up pages. VERIFY against github.com/signup
         // (two-factor choices offered to new accounts: passkey / authenticator app / SMS).
         body.push(part('Make your account and connect, in one go', false,
-          para('No need to sign up separately. Click Connect GitHub below, then Copy code & open GitHub. GitHub\'s sign-in page opens: click Create an account there first. Once you\'re signed up, GitHub asks for the code — paste it (⌘V) and approve.'),
+          para('No need to sign up separately. Click Connect GitHub below, then Copy code & open GitHub. GitHub\'s sign-in page opens: click Create an account there first. Once you\'re signed up, GitHub asks for the code — paste it (hold the Command key and press V) and approve.'),
           mini('github-signup', 'What GitHub will ask when you sign up', n.list([
             'Your email, a password and a username. Pick a username you\'re happy for people to see.',
             'GitHub emails you a code — type it in. If it shows a short puzzle, solve it. If it asks about a plan, choose **Free**.',
             h('span', null, 'GitHub will ask how to protect your account. If it offers a ', h('b', null, 'passkey'), ', choose it and use your fingerprint or Mac password. If it shows a square barcode (QR code) for an "authenticator app", look for ',
               h('b', null, 'SMS'), ' or ', h('b', null, 'text message'), ' and choose that instead. If neither is offered, click ',
               h('b', null, 'Finish this later'), ' and ask someone to help with this one screen.'),
-            'If it shows **recovery codes**, save them in your Notes app or password manager — they get you back in if you lose your Mac.',
+            'If it shows **recovery codes**, save them somewhere safe, like your Notes app, or print them — they get you back in if you lose your Mac.',
+            'If GitHub shows its home page after you sign up instead of asking for the code, come back to ShipKit and click **Open the page again** (or **Connect GitHub**, if that button is showing).',
             'If the code from ShipKit has run out by the time you\'re signed up, click **Connect GitHub** again for a new one.',
           ]))));
       }
@@ -106,7 +107,7 @@ export default {
           key: 'login-github',
           start: (opts) => ctx.call('login.start', { service: 'github', ...(opts || {}) }),
           labels: {
-            start: 'Connect GitHub', running: 'Waiting for you to approve in your browser…', done: 'GitHub is connected', failed: 'GitHub didn\'t connect', site: 'GitHub', retry: 'Connect GitHub',
+            start: 'Connect GitHub', running: 'Waiting for you to approve in your browser…', done: '', failed: 'GitHub didn\'t connect', site: 'GitHub', retry: 'Connect GitHub',
             causes: 'the GitHub page was closed before you clicked Authorize, the code ran out (it lasts 15 minutes), or the internet dropped', // VERIFY 15 minutes
           },
           bigCode: true,

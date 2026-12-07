@@ -329,9 +329,9 @@ test('a successful login records who the person is logged in as', async () => {
     assert.equal((await waitJob(api, `login-${service}`)).state, 'done');
   }
   const s = lib.readState();
-  assert.equal(s.cloudflare.email, 'linda@example.com');
-  assert.equal(s.railway.email, 'linda@example.com');
-  assert.equal(s.expo.username, 'linda');
+  assert.equal(s.cloudflare.email, 'you@example.com');
+  assert.equal(s.railway.email, 'you@example.com');
+  assert.equal(s.expo.username, 'your-name');
 });
 
 test('a passing check records the account; a failing one records nothing', async () => {

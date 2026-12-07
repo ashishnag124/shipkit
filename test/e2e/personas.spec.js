@@ -2,7 +2,7 @@
 import { test, expect } from './fixtures.js';
 import { open, welcome, answerPlans, next, connect, stepTitles, continueBtn, radio, expectPassed, expectStep, navItem } from './helpers.js';
 
-const NEXT_PHRASE = 'Setup’s done — do the test deploy.';
+const NEXT_PHRASE = 'Setup’s done — put a test page online for me.';
 
 test('Linda: walk me through everything, simple form, no iPhone, live domain left alone → finish', async ({ page, server }) => {
   await open(page, server);

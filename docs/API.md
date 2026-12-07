@@ -11,7 +11,7 @@ The renderer always goes through `src/renderer/api.js`: `call(name, args) → Pr
 
 `View` = `{ state, services, verified, secrets, platform, arch, appVersion, snapshot, jobs }` — `state` is state.json, `services` the chosen checkable services, `secrets` presence flags `{NAME: true}`, `jobs` a map of `JobView` by key.
 
-`JobView` = `{ key, state: 'running'|'done'|'failed'|'none', code, url, tail, seconds, progress }` — `code` is a one-time login code if one was printed, `url` the last https URL printed, `tail` the last ~12 redacted output lines, `progress` `{ done, total, label }` when known (tool installs), else null.
+`JobView` = `{ key, state: 'running'|'done'|'failed'|'none', code, url, tail, seconds, progress, reason, waitingOn, failures }` — `code` is a one-time login code if one was printed, `url` the last https URL printed, `tail` the last ~12 redacted output lines, `progress` `{ done, total, label }` when known (tool installs), else null. `failures` counts how many times this job has failed since the app started (a job the person stopped doesn't count).
 
 | Method | Args | Returns | Notes |
 |---|---|---|---|

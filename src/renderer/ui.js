@@ -242,7 +242,7 @@ export function secretField({ name, label, hint, present, onsaved }) {
       h('small', { class: 'sk-hint' }, 'Kept only on this Mac, in a private file. It isn’t shown again — here or to Claude.'));
   };
   const showInput = () => {
-    const input = h('input', { type: 'password', id, autocomplete: 'off', spellcheck: 'false', placeholder: 'Paste here (⌘V)' });
+    const input = h('input', { type: 'password', id, autocomplete: 'off', spellcheck: 'false', placeholder: 'Paste here' });
     const save = button('Save securely', async () => {
       msg.replaceChildren();
       try {
@@ -344,12 +344,16 @@ export function diagnosticsButton(label = 'Copy diagnostics', opts = {}) {
 //                       closed, the code ran out of time, or the browser was signed in to a different account".
 //             `unchanged` the reassurance after a failure (default: nothing on the Mac, website or
 //                       email was changed); pass a truer line for jobs that may have changed something.
-//             `stuck`   shown from the second failure in this visit to the step (default: Finish this
-//                       later, then Help → Copy diagnostics, and send it to a helper).
+//             `stuck`   shown from the second failure of this job (counted by main, so it survives a
+//                       reload), with a Copy diagnostics button right in the failure box.
+//             `done`    the line once the job finished; '' shows nothing (the step says it itself).
+//             `count`   false hides "4 of 9" when the numbers wouldn't match what's on screen.
 //   onDone    (job) => void, called once when this panel sees the job finish successfully
 //   onUpdate  (job) => void, called on every job update (e.g. to refresh a checklist alongside)
 //   bigCode   show a one-time login code huge, with "Copy code & open <site>"
 //   small     show the start button as a small secondary button (e.g. "Retry this part")
+// While a login job (key login-…) waits in the browser, "Open the page again" reopens the
+// page it printed, through the same allowlisted external.open as every other link.
 // Re-rendering is safe: a new panel picks up a running job via job.get. A failed job shows one
 // failure box per panel; failures are counted per job key for this visit to the step (the shell
 // calls newVisit() when the step changes), so a re-render never counts the same failure twice.
@@ -401,7 +405,7 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
   function draw() {
     const s = job ? job.state : 'none';
     const p = (job && job.progress) || null;
-    const sig = JSON.stringify([s, p, job && job.code, job && job.url, job && job.waitingOn, job && job.reason, job && job.error, job && job.tail, disabled, failures.get(key) || 0]);
+    const sig = JSON.stringify([s, p, job && job.code, job && job.url, job && job.waitingOn, job && job.reason, job && job.error, job && job.tail, disabled, failures.get(key) || 0, job && job.failures]);
     if (sig === lastSig) return; // nothing visible changed: keep focus and scroll where they are
     lastSig = sig;
     const hadFocus = root.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
@@ -418,7 +422,7 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
         kids.push(h('div', { class: 'sk-progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(p.total), 'aria-valuenow': String(p.done) }, bar),
           h('div', { class: 'sk-progress-label' }, p.done >= p.total
             ? 'Finishing up…'
-            : `${p.label ? (/…$/.test(p.label) ? `${p.label} ` : `${L.progress} ${p.label}… `) : ''}${p.done + 1} of ${p.total}`));
+            : `${p.label ? (/…$/.test(p.label) ? `${p.label} ` : `${L.progress} ${p.label}… `) : ''}${L.count === false ? '' : `${p.done + 1} of ${p.total}`}`.trim()));
       }
       let codeBox = null;
       if (bigCode && job.code) {
@@ -429,12 +433,13 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
             await copyText(job.code);
             if (job.url) await openExternal(job.url);
           }),
-          h('small', { class: 'sk-hint' }, 'On that page, paste the code (⌘V) and approve. ShipKit notices by itself when you’re done.'),
+          h('small', { class: 'sk-hint' }, 'On that page, paste the code (hold the Command key and press V) and approve. ShipKit notices by itself when you’re done.'),
           h('p', { class: 'sk-come-back' }, COME_BACK_NOTE));
         codeBox.querySelector('button').dataset.focusKey = 'code';
         kids.push(codeBox);
       }
-      kids.push(h('div', { class: 'sk-row' }, button(L.cancel, async () => set(await cfg.call('job.cancel', { key })), { kind: 'link' })));
+      const reopen = key.startsWith('login-') && job.url ? externalLink('Open the page again', job.url) : null;
+      kids.push(h('div', { class: 'sk-row' }, reopen, button(L.cancel, async () => set(await cfg.call('job.cancel', { key })), { kind: 'link' })));
       root.replaceChildren(...kids);
       if (codeBox && !codesShown.has(`${key}:${job.code}`)) {
         // The code is what they need next: bring it on screen (once) and put focus on its button.
@@ -446,18 +451,19 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
         }, 30);
       }
     } else if (s === 'done') {
-      root.replaceChildren(h('div', { class: 'sk-job-done' }, h('span', { 'aria-hidden': 'true' }, '✓ '), L.done));
+      root.replaceChildren(L.done ? h('div', { class: 'sk-job-done' }, h('span', { 'aria-hidden': 'true' }, '✓ '), L.done) : '');
     } else if (s === 'failed') {
       const tail = Array.isArray(job.tail) ? job.tail.join('\n') : (job.tail || '');
       const retry = button(L.retry, () => run({ restart: true }), { kind: small ? 'secondary' : 'primary' });
       retry.dataset.focusKey = 'retry';
-      const times = failures.get(key) || 0;
+      const times = Math.max(failures.get(key) || 0, job.failures || 0);
       root.replaceChildren(
         callout('attention', L.failed,
           para(job.reason || job.error || JOB_FAILED),
           L.causes ? para(`This can happen when ${String(L.causes).replace(/\.$/, '')}.`) : null,
           L.unchanged ? para(L.unchanged) : null,
-          times >= 2 && L.stuck ? para(h('b', null, L.stuck)) : null),
+          times >= 2 && L.stuck ? para(h('b', null, L.stuck)) : null,
+          times >= 2 && L.stuck ? h('div', { class: 'sk-row' }, diagnosticsButton()) : null),
         h('div', { class: 'sk-row' }, retry),
         details('Details for a helper', { open: false },
           tail ? h('pre', { class: 'sk-pre' }, tail) : para('No extra details were recorded.'),

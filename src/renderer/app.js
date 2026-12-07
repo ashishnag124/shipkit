@@ -57,13 +57,37 @@ function servicesFor(step) {
 // One time estimate, used everywhere: minutes of the person's own time over applicable steps
 // that aren't done. Waiting on someone else is never counted in those minutes: `wait` says it
 // separately ("plus waiting on Apple, which can take days — …"), or is '' when nothing waits.
+// A step they put off while it waits on someone else (Finish this later + waitingFor) counts
+// nothing, and so does Save & finish once its check has run; `waitingOnly` is true when that
+// leaves nothing for them to do although some steps aren't done.
 export function estimate(v = view) {
   const list = STEPS.filter((s) => safe(() => (s.applies ? s.applies(v) : true), true));
   const mins = (s) => Number(safe(() => (s.minutes ? s.minutes(v) : 0), 0)) || 0;
   const total = list.reduce((a, s) => a + mins(s), 0);
   const status = (v && v.state && v.state.status) || {};
-  const left = list.filter((s) => status[s.id] !== 'done').reduce((a, s) => a + mins(s), 0);
-  return { total, left, text: left > 0 ? formatMinutes(left) : 'nothing', wait: safe(() => waitText(v, list.map((s) => s.id)), '') };
+  const waits = (s) => ['pending', 'skipped'].includes(status[s.id]) && !!safe(() => (s.waitingFor ? s.waitingFor(v) : null), null);
+  const checked = (s) => s.id === 'finish' && !!(v && v.jobs && v.jobs.finish && v.jobs.finish.state === 'done');
+  const open = list.filter((s) => status[s.id] !== 'done');
+  const left = open.filter((s) => !waits(s) && !checked(s)).reduce((a, s) => a + mins(s), 0);
+  return { total, left, text: left > 0 ? formatMinutes(left) : 'nothing', waitingOnly: left === 0 && open.length > 0, wait: safe(() => waitText(v, list.map((s) => s.id)), '') };
+}
+
+// The estimate as shown: within a session it never goes up (a step's own minutes can shift
+// with an answer, e.g. "No, not yet" on GitHub), unless an answer added a step — then `note`
+// says which, until the next step change.
+let shown = null;   // { left, ids } as last shown
+let addedNote = '';
+function shownEstimate() {
+  const e = estimate(view);
+  const ids = applicable().map((s) => s.id);
+  let left = e.left;
+  if (shown && left > shown.left) {
+    const added = applicable().filter((s) => !shown.ids.includes(s.id)).map((s) => s.title);
+    if (added.length) addedNote = `More time because you added ${added.length === 1 ? added[0] : `${added.slice(0, -1).join(', ')} and ${added[added.length - 1]}`}.`;
+    else left = shown.left;
+  }
+  shown = { left, ids };
+  return { ...e, left, text: left > 0 ? formatMinutes(left) : 'nothing', waitingOnly: left === 0 && e.waitingOnly, note: addedNote };
 }
 
 function waitText(v, ids) {
@@ -122,7 +146,7 @@ const ctx = {
     // Only while it still applies: once they fix it, the message goes away.
     return safe(() => c.canContinue(view), true) === inlineReason.message ? inlineReason.message : '';
   },
-  estimate: (v) => estimate(v || view),
+  estimate: () => shownEstimate(),
 };
 
 // ---------- rendering ----------
@@ -161,12 +185,15 @@ function watchReady() {
 }
 
 function renderTime() {
-  const e = estimate();
-  const text = e.left > 0 ? `About ${e.text.replace(/^about /, '')} of your time left` : 'All steps checked';
-  const wait = e.left > 0 && e.wait ? `${e.wait.charAt(0).toUpperCase()}${e.wait.slice(1)}.` : '';
+  const e = shownEstimate();
+  const cap = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
+  const text = e.left > 0 ? `About ${e.text.replace(/^about /, '')} of your time left`
+    : e.waitingOnly || e.wait ? 'Nothing left for you to do right now' : 'All steps checked';
+  // With nothing left to do, the wait is the whole story: no "you can finish everything else".
+  const wait = !e.wait ? '' : e.left > 0 ? `${cap(e.wait)}.` : `${cap(e.wait.replace(/^plus /, '').replace(/ — you can finish everything else meanwhile$/, ''))}.`;
   for (const id of ['time-left', 'time-left-side']) {
     const el = $(id);
-    if (el) el.replaceChildren(h('span', { class: 'time-main' }, text), wait ? h('span', { class: 'time-wait' }, wait) : '');
+    if (el) el.replaceChildren(h('span', { class: 'time-main' }, text), wait ? h('span', { class: 'time-wait' }, wait) : '', e.note && e.left > 0 ? h('span', { class: 'time-note' }, e.note) : '');
   }
 }
 
@@ -320,7 +347,9 @@ function renderResult(scrollTo) {
       h('h3', { class: 'result-title' }, passedTitle(step)),
       r.items && r.items.length && r.items.length <= 3 ? checkList(r.items) : null);
   } else if (r.kind === 'fail') {
-    const items = r.items || [];
+    // Don't send them to the step they are on: drop " in the iPhone step" on iPhone apps, etc.
+    const here = new RegExp(` in the (${[step.title, step.title.split(' ')[0]].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}) step\\b`, 'i');
+    const items = (r.items || []).map((i) => (i && typeof i.text === 'string' ? { ...i, text: i.text.replace(here, '') } : i));
     // Main flags every real wait on the item itself; no flags means nothing is only waiting.
     const waitText = hasWaitField(items) && items.every(isWaitItem) ? (waitingOf(step) || 'someone else, not you') : null;
     node = h('div', { class: 'result result-fail', role: 'alert' },
@@ -367,7 +396,7 @@ function go(id) {
   if (!isOnline()) return;
   const list = applicable();
   if (!list.find((s) => s.id === id)) return;
-  if (id !== currentId) { result = null; inlineReason = null; banner = null; renderBanner(); delete readySeen[id]; newVisit(); }
+  if (id !== currentId) { result = null; inlineReason = null; banner = null; addedNote = ''; renderBanner(); delete readySeen[id]; newVisit(); }
   currentId = id;
   navOpen = false;
   renderStep('heading');

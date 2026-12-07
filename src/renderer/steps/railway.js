@@ -61,7 +61,7 @@ export default {
         jobPanel({
           key: 'login-railway',
           start: (opts) => ctx.call('login.start', { service: 'railway', ...(opts || {}) }),
-          labels: { start: 'Connect Railway', running: 'Waiting for you to approve in your browser…', done: 'Railway is connected', failed: 'Railway didn\'t connect', site: 'Railway', retry: 'Connect Railway',
+          labels: { start: 'Connect Railway', running: 'Waiting for you to approve in your browser…', done: '', failed: 'Railway didn\'t connect', site: 'Railway', retry: 'Connect Railway',
             causes: 'the Railway page was closed before you clicked Authorize, you aren\'t signed in to Railway in that browser, or the internet dropped' },
           bigCode: true,
           onDone: async () => { await ctx.refresh(); ctx.rerender(); },

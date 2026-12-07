@@ -66,10 +66,13 @@ export function failureReason(job, opts = {}) {
 
 export function createJobs({ spawn = nodeSpawn, log = null, now = () => Date.now() } = {}) {
   const jobs = new Map();
+  // Failures per key since the app started (kept across restarts of the job), so the
+  // renderer's "Still not working?" survives a reload. Stopping a job yourself doesn't count.
+  const failures = new Map();
 
   function view(key) {
     const j = jobs.get(key);
-    if (!j) return { key, state: 'none', code: null, url: null, tail: '', seconds: 0, progress: null, reason: null, waitingOn: null };
+    if (!j) return { key, state: 'none', code: null, url: null, tail: '', seconds: 0, progress: null, reason: null, waitingOn: null, failures: failures.get(key) || 0 };
     return {
       key: j.key,
       state: j.state,
@@ -80,6 +83,7 @@ export function createJobs({ spawn = nodeSpawn, log = null, now = () => Date.now
       progress: j.progress ? { ...j.progress } : null,
       reason: j.state === 'failed' ? (j.reason ?? failureReason(j, j.opts)) : null,
       waitingOn: j.state === 'running' ? (j.waitingOn ?? null) : null,
+      failures: failures.get(key) || 0,
     };
   }
 
@@ -129,6 +133,7 @@ export function createJobs({ spawn = nodeSpawn, log = null, now = () => Date.now
     if (note) addLine(job, note);
     job.state = state;
     job.ended = now();
+    if (state === 'failed' && !job.cancelled) failures.set(job.key, (failures.get(job.key) || 0) + 1);
     job.proc = null;
   }
 

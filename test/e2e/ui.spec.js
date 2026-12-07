@@ -2,7 +2,7 @@
 // comfort level changes the UI and one time estimate (#15).
 /* global window, document */
 import { test, expect } from './fixtures.js';
-import { open, welcome, answerPlans, next, expectStep, heading, radio, navItem } from './helpers.js';
+import { open, welcome, answerPlans, next, expectStep, heading, radio, navItem, seed, laterLink, connect } from './helpers.js';
 
 const scrollY = (page) => page.evaluate(() => window.scrollY);
 
@@ -209,4 +209,120 @@ test('GitHub without an account: make it and connect in one go, sign-up details 
   await expect(signup.getByText('recovery codes', { exact: false })).toBeHidden();
   // One trip: the same Connect button, no separate sign-up step first.
   await expect(page.getByRole('button', { name: 'Connect GitHub', exact: true })).toHaveCount(1);
+});
+
+// Minutes in a time line: "About 1 hour 5 minutes of your time left" → 65.
+const minutesIn = (t) => {
+  const m = String(t).match(/about (?:(\d+) hours?)?\s*(?:(\d+) minutes)?/i);
+  return m ? Number(m[1] || 0) * 60 + Number(m[2] || 0) : NaN;
+};
+const sideTime = (page) => page.locator('#time-left-side .time-main');
+
+test('time left never goes up unless an answer adds a step, and then it says why', async ({ page, server }) => {
+  await open(page, server);
+  await welcome(page, { name: 'Linda', level: 'Walk me through everything' });
+  await next(page, 'What you’ll build');
+  await answerPlans(page, ['No — just web pages for now', 'No', 'No, and I don’t need one now']);
+  const before = minutesIn(await sideTime(page).textContent());
+  expect(before).toBeGreaterThan(0);
+  await expect(page.locator('#time-left-side .time-note')).toHaveCount(0);
+
+  // "No, not yet" on GitHub makes that step longer, but adds no step: the time doesn't rise.
+  await navItem(page, 'GitHub').click();
+  await radio(page, 'No, not yet').click();
+  await expect(page.getByRole('heading', { name: 'Make your account and connect, in one go' })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(minutesIn(await sideTime(page).textContent())).toBeLessThanOrEqual(before);
+
+  // An answer that adds a step (Railway) may raise it, and says so — until the next step change.
+  await navItem(page, 'What you’ll build').click();
+  await page.getByRole('button', { name: 'Change' }).first().click();
+  await radio(page, 'Yes, a real server').click();
+  await expect(navItem(page, 'Railway')).toHaveCount(1);
+  await expect(page.locator('#time-left-side .time-note')).toHaveText('More time because you added Railway.');
+  expect(minutesIn(await sideTime(page).textContent())).toBeGreaterThan(before);
+  await navItem(page, 'GitHub').click();
+  await expect(page.locator('#time-left-side .time-note')).toHaveCount(0);
+});
+
+test.describe('waiting-apple', () => {
+  test.use({ scenario: 'waiting-apple' });
+
+  test('time left: "Nothing left for you to do right now" when the only unfinished step waits on Apple', async ({ page, server }) => {
+    await server.call('state.patch', { patch: {
+      name: 'Raj', level: 'comfortable', plans: { data: 'none', ios: 'now', iosPath: 'expo' }, domain: { situation: 'none' }, apple: { owner: 'me' },
+      status: Object.fromEntries(['welcome', 'plans', 'waits', 'mac', 'github', 'cloudflare'].map((id) => [id, 'done'])),
+    } });
+    await server.call('state.patch', { patch: { status: { iphone: 'pending' } } });
+    await open(page, server);
+    await expectStep(page, 'iPhone apps');
+    // Save & finish hasn't been run yet: that's still theirs to do.
+    await expect(sideTime(page)).toHaveText(/^About 5 minutes of your time left$/);
+
+    for (const service of ['github', 'cloudflare']) {
+      await server.call('login.start', { service });
+      await expect.poll(async () => (await server.call('job.get', { key: `login-${service}` })).state, { timeout: 10_000 }).toBe('done');
+    }
+    await server.call('finish.run');
+    await expect.poll(async () => (await server.call('job.get', { key: 'finish' })).state, { timeout: 15_000 }).toBe('done');
+    await page.reload();
+    await expect(page.locator('body.ready')).toHaveCount(1);
+    for (const id of ['#time-left', '#time-left-side']) {
+      await expect(page.locator(`${id} .time-main`)).toHaveText('Nothing left for you to do right now');
+      await expect(page.locator(`${id} .time-wait`)).toHaveText(/^Waiting on Apple, which can take days\.$/);
+    }
+  });
+});
+
+test.describe('fail-logins', () => {
+  test.use({ scenario: 'fail-logins' });
+
+  test('"Saved for later" shows once, on the step you land on, and is gone on the next step', async ({ page, server }) => {
+    await seed(page, server, { done: ['mac'] });
+    await expectStep(page, 'GitHub');
+    await laterLink(page).click();
+    await expectStep(page, 'Cloudflare');
+    const later = page.locator('#banner .later-saved');
+    await expect(later).toHaveCount(1);
+    await navItem(page, 'Save & finish').click();
+    await expectStep(page, 'Save & finish');
+    await expect(later).toHaveCount(0);
+    await page.getByRole('button', { name: 'Check everything and save' }).click();
+    await expect(page.locator('#finish-results')).toBeVisible({ timeout: 15_000 });
+    await expect(later).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('body.ready')).toHaveCount(1);
+    await expect(later).toHaveCount(0);
+  });
+
+  test('second login failure: "Still not working?" with Copy diagnostics in the failure box, kept after a reload', async ({ page, server }) => {
+    await seed(page, server, { done: ['mac'] });
+    await connect(page, 'GitHub', { expectOk: false });
+    const box = page.locator('#step-body .sk-callout', { hasText: 'GitHub didn\'t connect' });
+    await expect(box.getByRole('button', { name: 'Copy diagnostics' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
+    await expect(box).toContainText('Still not working? Click Copy diagnostics just below', { timeout: 10_000 });
+    await expect(box.getByRole('button', { name: 'Copy diagnostics' })).toHaveCount(1);
+    await page.reload();
+    await expect(page.locator('body.ready')).toHaveCount(1);
+    await expectStep(page, 'GitHub');
+    await expect(box).toContainText('Still not working? Click Copy diagnostics just below', { timeout: 10_000 });
+    await expect(box.getByRole('button', { name: 'Copy diagnostics' })).toHaveCount(1);
+  });
+});
+
+test.describe('slow login', () => {
+  test.use({ mockDelay: 2500 });
+
+  test('while ShipKit waits for the browser, "Open the page again" reopens the login page (allowlisted)', async ({ page, server }) => {
+    await seed(page, server, { done: ['mac'] });
+    await radio(page, 'Yes, I have one').click();
+    await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
+    const again = page.getByRole('button', { name: 'Open the page again' });
+    await expect(again).toBeVisible({ timeout: 10_000 });
+    const req = page.waitForRequest((r) => r.url().includes('/api/call') && (r.postDataJSON() || {}).name === 'external.open');
+    await again.click();
+    expect((await req).postDataJSON().args).toEqual({ url: 'https://github.com/login/device' });
+    await expect(page.locator('#step-result .result-fail')).toHaveCount(0); // opened without an error
+  });
 });
