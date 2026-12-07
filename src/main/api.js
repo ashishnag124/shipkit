@@ -13,10 +13,10 @@ import { runChecks, SERVICES } from './core/checks.js';
 import { redact } from './core/secrets.js';
 import { mergeAllowRules } from './core/claude.js';
 import { createJobs } from './core/jobs.js';
-import { MAC_ACTIONS, macJobSpec, realMacStatus } from './core/mac.js';
+import { MAC_RETRY, MAC_START_ACTIONS, homebrewNeedsTerminal, macJobSpec, realMacStatus, runMacAll } from './core/mac.js';
 import { ACCOUNT_FIELDS, LOGIN_SERVICES, accountService, accountWhoami, gitIdentity, loginEnv, loginJobSpec } from './core/logins.js';
 import { setIds, storeKey, TEAM_TYPES } from './core/apple.js';
-import { domainArg, onCloudflare, realNameservers, realWhois } from './core/domain.js';
+import { domainArg, fetchZoneId, onCloudflare, readSecretValue, realNameservers, realWhois } from './core/domain.js';
 import { runFinish } from './core/finish.js';
 import { diagnosticsText } from './core/diagnostics.js';
 import { PlainError } from './core/errors.js';
@@ -96,10 +96,20 @@ function realEdges(deps) {
     dnsSnapshot: (d) => plain(() => dnsSnapshot(d)),
     dnsCompare: (d, ns) => plain(() => dnsCompare(d, ns)),
     pickKey: deps.pickKeyFile || null,
+    zoneId: (domain, token) => fetchZoneId(domain, token),
     macVersion: async () => (await run('sw_vers', ['-productVersion'], { timeout: 5000 })).stdout.trim(),
     openExternal: deps.openExternal || (async () => { throw new PlainError("Links can't be opened here."); }),
     openPath: deps.openPath || (async () => {}),
   };
+}
+
+// The step that owns each checked service: a failing check takes that step's ✓ away.
+export const STEP_OF_SERVICE = {
+  prereqs: 'mac', github: 'github', cloudflare: 'cloudflare', domain: 'domain', railway: 'railway', apple: 'iphone', expo: 'iphone', xcode: 'iphone',
+};
+function clearStepDone(service) {
+  const step = STEP_OF_SERVICE[service];
+  if (step && readState().status?.[step] === 'done') patchState({ status: { [step]: 'pending' } });
 }
 
 // ---------- calendar ----------
@@ -168,6 +178,7 @@ export function createApi(deps = {}) {
     const s = res.services[service] || { pass: false, lines: [] };
     const ok = s.pass && (service === 'memory' || isVerified(readState(), service));
     if (ok) await recordAccount(service);
+    else if (service !== 'memory') clearStepDone(service);
     return { service, ok, items: s.lines };
   }
 
@@ -182,11 +193,25 @@ export function createApi(deps = {}) {
       run: async ({ name, value }) => { await plain(() => setSecret(name, value)); return { secrets: secretPresence() }; },
     },
     'check.run': { args: shape({ service: oneOf(SERVICES) }, ['service']), run: async ({ service }) => runCheck(service) },
-    'mac.status': { args: none, run: async () => ({ items: await edges.macStatus(), jobs: jobs.all() }) },
+    'mac.status': {
+      args: none,
+      run: async () => {
+        const items = await edges.macStatus();
+        return { items, jobs: jobs.all(), homebrewNeedsTerminal: homebrewNeedsTerminal(items) };
+      },
+    },
     'mac.start': {
-      args: shape({ action: oneOf(MAC_ACTIONS) }, ['action']),
+      args: shape({ action: oneOf(MAC_START_ACTIONS) }, ['action']),
       run: async ({ action }) => {
         const key = `mac-${action}`;
+        if (action === 'all') {
+          return jobs.startTask(key, (task) => runMacAll({
+            status: () => edges.macStatus(),
+            spec: (a) => edges.jobSpec(`mac-${a}`, macJobSpec(a, readState(), d)),
+            state: readState,
+            pollMs: deps.macPollMs ?? (deps.mock ? 700 : 3000),
+          }, task), { retry: MAC_RETRY.all });
+        }
         return jobs.start(key, edges.jobSpec(key, macJobSpec(action, readState(), d)));
       },
     },
@@ -235,6 +260,19 @@ export function createApi(deps = {}) {
       run: async ({ domain }) => {
         const nameservers = await edges.nameservers(domainArg(domain));
         return { nameservers, onCloudflare: onCloudflare(nameservers) };
+      },
+    },
+    'domain.zone': {
+      args: none,
+      run: async () => {
+        const name = readState().domain?.name;
+        if (!name || !validDomain(name)) throw new PlainError('Type your domain first, like yourname.com.');
+        const domain = domainArg(name);
+        const token = readSecretValue('CLOUDFLARE_DNS_API_TOKEN');
+        if (!token) throw new PlainError('Save the DNS token first, then try again.');
+        const zoneId = await edges.zoneId(domain, token);
+        patchState({ domain: { zoneId } });
+        return { zoneId };
       },
     },
     'dns.snapshot': {

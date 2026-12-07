@@ -43,7 +43,7 @@ test('runChecks runs the real script and returns per-service results', async () 
   assert.equal(r.code, 1);
   assert.equal(r.timedOut, false);
   assert.equal(r.services.github.pass, true);
-  assert.deepEqual(r.services.cloudflare, { pass: false, lines: [{ status: 'bad', text: 'Cloudflare: not connected yet' }] });
+  assert.deepEqual(r.services.cloudflare, { pass: false, lines: [{ status: 'bad', text: 'Cloudflare: not connected yet — click Connect Cloudflare' }] });
 });
 
 test('runChecks with record saves results', async () => {

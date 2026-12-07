@@ -2,7 +2,7 @@
 // Steps build their own bodies; only the shell marks a step done (after its check passes),
 // pending ("Finish this later"), scrolls, resumes, and handles lost connections.
 import { call, onConnection, isOnline } from './api.js';
-import { h, configure, button, callout, checkList, para, diagnosticsButton } from './ui.js';
+import { h, configure, button, callout, checkList, para, details, diagnosticsButton } from './ui.js';
 import { GLOSSARY, GLOSSARY_ORDER, CONNECTION_LOST, UNEXPECTED, HELPER_NOTE, formatMinutes } from './copy.js';
 import welcome from './steps/welcome.js';
 import plans from './steps/plans.js';
@@ -22,7 +22,9 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 
 let view = null;          // last View from main
 let currentId = null;     // step on screen
-let result = null;        // { stepId, kind: 'checking'|'fail'|'reason'|'error'|'finished', items, message, canLater }
+let result = null;        // { stepId, kind: 'checking'|'fail'|'passed'|'reason'|'error'|'finished', items, message, canLater }
+let inlineReason = null;  // { stepId, message } for steps that show their own gate message next to the field
+const readySeen = {};     // stepId → last ready(view) seen while that step was on screen
 let banner = null;        // welcome-back text
 let navOpen = false;
 const inflight = new Set(); // state.patch calls not yet finished
@@ -37,6 +39,9 @@ const isDone = (id) => statusOf(id) === 'done';
 const isPending = (id) => ['pending', 'skipped'].includes(statusOf(id));
 const applicable = () => STEPS.filter((s) => safe(() => (s.applies ? s.applies(view) : true), true));
 const current = () => applicable().find((s) => s.id === currentId) || applicable()[0];
+// ready(view) false = the person hasn't done the step's own action yet (e.g. not connected).
+const readyOf = (step) => safe(() => (step.ready ? step.ready(view) !== false : true), true);
+const waitingOf = (step) => safe(() => (step.waitingFor ? step.waitingFor(view) : null), null);
 
 // Checks a step runs on Continue: service may be a string, an array, or a function of the view.
 function servicesFor(step) {
@@ -83,8 +88,16 @@ const ctx = {
   refresh,
   rerender: () => renderStep('keep'),
   goto: (id) => go(id),
+  close: () => closeApp(),
   get level() { return level(); },
-  estimate: () => estimate(),
+  // The gate message for steps with inlineReason: true (shown next to the field it is about).
+  get reason() {
+    const c = current();
+    if (!inlineReason || !c || inlineReason.stepId !== c.id) return '';
+    // Only while it still applies: once they fix it, the message goes away.
+    return safe(() => c.canContinue(view), true) === inlineReason.message ? inlineReason.message : '';
+  },
+  estimate: (v) => estimate(v || view),
 };
 
 // ---------- rendering ----------
@@ -95,6 +108,24 @@ function afterViewChange() {
   document.body.classList.toggle('level-comfortable', level() === 'comfortable');
   renderNav();
   renderTime();
+  watchReady();
+}
+
+// When the step on screen becomes ready (e.g. the login job finished), run its check once by
+// itself. A pass shows ✓ and a Continue button; it never moves on without a click.
+function watchReady() {
+  const step = current();
+  if (!step || !view || step.id !== currentId) return;
+  const now = readyOf(step);
+  const before = readySeen[step.id];
+  readySeen[step.id] = now;
+  if (before === undefined || before === now) return;
+  if (now && servicesFor(step).length && !(result && result.stepId === step.id && result.kind === 'checking')) {
+    runCheck(step, { auto: true });
+    return;
+  }
+  if (!now && result && result.stepId === step.id && result.kind === 'passed') { result = null; renderResult(false); }
+  renderActions();
 }
 
 function renderTime() {
@@ -147,6 +178,9 @@ function renderStep(scroll) {
   const focusId = document.activeElement && document.activeElement.id;
 
   configure({ level: level(), call: guardedCall, onError: showError });
+  if (readySeen[step.id] === undefined) readySeen[step.id] = readyOf(step);
+  document.body.dataset.step = step.id;
+  document.body.classList.toggle('step-shows-time', !!step.showsTime);
   $('step-meta').textContent = `Step ${idx + 1} of ${list.length}`;
   $('step-heading').textContent = step.title;
 
@@ -173,6 +207,10 @@ function renderStep(scroll) {
     window.scrollTo(0, y);
     if (focusId) { const el = document.getElementById(focusId); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
   }
+  if (ctx.reason) {
+    const bad = $('step-body').querySelector('[aria-invalid="true"]');
+    if (bad) { bad.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' }); bad.focus({ preventScroll: true }); }
+  }
 }
 
 function renderActions() {
@@ -184,41 +222,70 @@ function renderActions() {
   const back = idx > 0
     ? h('button', { type: 'button', class: 'sk-btn sk-btn-secondary', disabled: offline, onclick: () => go(list[idx - 1].id) }, '← Back')
     : h('span');
-  const cont = h('button', {
-    type: 'button', class: 'sk-btn sk-btn-primary sk-btn-big', id: 'continue-btn', disabled: offline || (result && result.kind === 'checking'),
-    onclick: () => onContinue(),
-  }, last ? 'Finish' : servicesFor(step).length ? 'Check it & continue →' : 'Continue →');
-  $('step-actions').replaceChildren(back, h('div', { class: 'sk-row' }, cont));
+  const mine = result && result.stepId === step.id ? result : null;
+  let right = null;
+  if (step.ownActions || (mine && (mine.kind === 'fail' || (mine.kind === 'error' && mine.retry)))) {
+    // The step (or the amber panel) holds the one main button: nothing here.
+  } else if (mine && mine.kind === 'passed') {
+    right = h('button', { type: 'button', class: 'sk-btn sk-btn-primary sk-btn-big', id: 'continue-btn', disabled: offline, onclick: () => goNext(step) }, 'Continue →');
+  } else if (!readyOf(step) && !(mine && mine.kind === 'checking')) {
+    // Not done yet: the step's own button (Connect / Install everything) is the only big one.
+    right = step.later === false ? null : laterLink();
+  } else {
+    right = h('button', {
+      type: 'button', class: 'sk-btn sk-btn-primary sk-btn-big', id: 'continue-btn', disabled: offline || (mine && mine.kind === 'checking'),
+      onclick: () => onContinue(),
+    }, last ? 'Finish' : servicesFor(step).length ? 'Check it & continue →' : 'Continue →');
+  }
+  $('step-actions').replaceChildren(back, h('div', { class: 'sk-row' }, right));
 }
+
+function laterLink(primary = false) {
+  return h('button', {
+    type: 'button', class: primary ? 'sk-btn sk-btn-primary' : 'sk-btn sk-btn-link', id: primary ? null : 'later-link', disabled: !isOnline(),
+    onclick: () => finishLater(),
+  }, 'Finish this later');
+}
+
+// A failing item that is only waiting on someone else (Apple, Cloudflare…), as marked by main.
+const isWaitItem = (i) => i && (i.waiting === true || i.wait === true || i.status === 'wait');
+const hasWaitField = (items) => items.some((i) => i && ('waiting' in i || 'wait' in i || i.status === 'wait'));
 
 function renderResult(scrollTo) {
   const host = $('step-result');
   const step = current();
   if (!result || result.stepId !== step.id) { host.replaceChildren(); return; }
   const r = result;
-  const later = () => h('button', { type: 'button', class: 'sk-btn sk-btn-secondary', disabled: !isOnline(), onclick: () => finishLater() }, 'Finish this later');
-  const again = () => h('button', { type: 'button', class: 'sk-btn sk-btn-primary', disabled: !isOnline(), onclick: () => onContinue() }, 'Try again');
+  const again = (primary = true) => h('button', { type: 'button', class: `sk-btn ${primary ? 'sk-btn-primary' : 'sk-btn-secondary'}`, id: 'check-again-btn', disabled: !isOnline(), onclick: () => runCheck(step) }, 'Check again');
   let node;
   if (r.kind === 'checking') {
     node = h('div', { class: 'result result-checking', role: 'status' },
       h('span', { class: 'sk-spinner', 'aria-hidden': 'true' }), ' Checking that it really works… this can take up to a minute.');
+  } else if (r.kind === 'passed') {
+    node = h('div', { class: 'result result-ok', role: 'status' },
+      h('h3', { class: 'result-title' }, `✓ ${step.title}: working`),
+      r.items && r.items.length && r.items.length <= 3 ? checkList(r.items) : null);
   } else if (r.kind === 'fail') {
+    const items = r.items || [];
+    const waitText = hasWaitField(items) ? (items.length && items.every(isWaitItem) ? (waitingOf(step) || 'someone else, not you') : null) : waitingOf(step);
     node = h('div', { class: 'result result-fail', role: 'alert' },
       h('h3', { class: 'result-title' }, h('span', { class: 'amber-dot', 'aria-hidden': 'true' }), 'Not working yet'),
-      r.items && r.items.length ? checkList(r.items) : para('The check didn’t pass, but it didn’t say why.'),
-      para({ class: 'sk-hint' }, 'Fix what’s listed above, then try again. Or come back to it later — ShipKit will remind you.'),
-      h('div', { class: 'sk-row' }, again(), later()));
+      items.length ? checkList(items) : para('The check didn’t pass, but it didn’t say why.'),
+      waitText ? para(`This is waiting for ${waitText}. Waiting is normal here — click Finish this later and carry on. ShipKit checks again when you come back.`) : null,
+      waitText
+        ? h('div', { class: 'sk-row' }, laterLink(true), again(false))
+        : h('div', { class: 'sk-row' }, again(true), laterLink()));
   } else if (r.kind === 'reason') {
     node = h('div', { class: 'result result-fail', role: 'alert' },
       h('h3', { class: 'result-title' }, h('span', { class: 'amber-dot', 'aria-hidden': 'true' }), r.title || 'One more thing'),
       para(r.message),
-      r.canLater ? h('div', { class: 'sk-row' }, later()) : null);
+      r.canLater ? h('div', { class: 'sk-row' }, laterLink()) : null);
   } else if (r.kind === 'error') {
     node = h('div', { class: 'result result-fail', role: 'alert' },
       h('h3', { class: 'result-title' }, h('span', { class: 'amber-dot', 'aria-hidden': 'true' }), UNEXPECTED),
       para(r.message),
-      para({ class: 'sk-hint' }, HELPER_NOTE),
-      h('div', { class: 'sk-row' }, r.retry ? again() : null, diagnosticsButton(), r.canLater ? later() : null));
+      h('div', { class: 'sk-row' }, r.retry ? again(true) : null, r.canLater ? laterLink() : null),
+      details('Details for a helper', { open: false }, para({ class: 'sk-hint' }, HELPER_NOTE), h('div', { class: 'sk-row' }, diagnosticsButton())));
   } else if (r.kind === 'finished') {
     node = h('div', { class: 'result result-ok', role: 'status' },
       h('h3', { class: 'result-title' }, '✓ You’re all set'),
@@ -245,7 +312,7 @@ function go(id) {
   if (!isOnline()) return;
   const list = applicable();
   if (!list.find((s) => s.id === id)) return;
-  if (id !== currentId) { result = null; banner = null; renderBanner(); }
+  if (id !== currentId) { result = null; inlineReason = null; banner = null; renderBanner(); delete readySeen[id]; }
   currentId = id;
   navOpen = false;
   renderStep('heading');
@@ -271,34 +338,73 @@ async function onContinue() {
   const gate = safe(() => (step.canContinue ? step.canContinue(view) : true), true);
   const services = servicesFor(step);
   if (gate !== true) {
-    result = { stepId: step.id, kind: 'reason', message: typeof gate === 'string' ? gate : 'Please finish this step first.', canLater: services.length > 0 };
+    const message = typeof gate === 'string' ? gate : 'Please finish this step first.';
+    if (step.inlineReason) {
+      inlineReason = { stepId: step.id, message };
+      result = null;
+      renderStep('keep');
+      return;
+    }
+    result = { stepId: step.id, kind: 'reason', message, canLater: services.length > 0 };
     renderResult(true);
     return;
   }
+  inlineReason = null;
   if (services.length) {
-    result = { stepId: step.id, kind: 'checking' };
-    renderResult(true); renderActions();
-    let bad = [], ok = true;
-    try {
-      for (const service of services) {
-        const r = await call('check.run', { service });
-        if (!r || !r.ok) { ok = false; bad = bad.concat(((r && r.items) || []).filter((i) => i.status === 'bad')); }
-      }
-      await refresh();
-    } catch (err) {
-      if (err && err.connection) { result = null; renderResult(false); renderActions(); return; }
-      result = { stepId: step.id, kind: 'error', message: plain(err), retry: true, canLater: true };
-      renderResult(true); renderActions();
-      return;
-    }
-    if (!ok) {
-      result = { stepId: step.id, kind: 'fail', items: bad };
-      renderResult(true); renderActions();
-      return;
-    }
+    if (!(await runCheck(step))) return;
+  } else {
+    if (!(await markDone(step))) return;
   }
+  goNext(step);
+}
+
+// Runs the step's real check(s). Pass → ✓ saved; fail → the amber panel. Returns true on a pass.
+// auto: started by watchReady — a pass shows ✓ with a Continue button instead of moving on.
+async function runCheck(step, { auto = false } = {}) {
+  if (auto) {
+    const gate = safe(() => (step.canContinue ? step.canContinue(view) : true), true);
+    if (gate !== true) { renderActions(); return false; }
+  }
+  const services = servicesFor(step);
+  result = { stepId: step.id, kind: 'checking' };
+  renderResult(true); renderActions();
+  let bad = [], ok = true, items = [];
+  try {
+    for (const service of services) {
+      const r = await call('check.run', { service });
+      items = items.concat((r && r.items) || []);
+      if (!r || !r.ok) { ok = false; bad = bad.concat(((r && r.items) || []).filter((i) => i.status !== 'ok' && i.status !== 'skip')); }
+    }
+    await refresh(); // main may have flipped status after this check; the sidebar follows it
+  } catch (err) {
+    if (err && err.connection) { result = null; renderResult(false); renderActions(); return false; }
+    result = { stepId: step.id, kind: 'error', message: plain(err), retry: true, canLater: true };
+    renderResult(true); renderActions();
+    return false;
+  }
+  if (step.id !== currentId) return false; // they moved on meanwhile
+  if (!ok) {
+    result = { stepId: step.id, kind: 'fail', items: bad };
+    renderResult(true); renderActions();
+    return false;
+  }
+  if (!(await markDone(step))) return false;
+  if (auto) {
+    result = { stepId: step.id, kind: 'passed', items: items.filter((i) => i.status === 'ok') };
+    renderResult(true); renderActions();
+    const btn = $('continue-btn');
+    if (btn && !$('step-body').contains(document.activeElement)) btn.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+async function markDone(step) {
   const waiting = safe(() => (step.pending ? step.pending(view) : null), null);
-  try { await patch({ status: { [step.id]: waiting ? 'pending' : 'done' } }); } catch (err) { showError(err); return; }
+  try { await patch({ status: { [step.id]: waiting ? 'pending' : 'done' } }); } catch (err) { showError(err); return false; }
+  return true;
+}
+
+function goNext(step) {
   const next = nextAfter(step.id);
   if (next) { result = null; go(next); return; }
   result = { stepId: step.id, kind: 'finished', message: 'Your setup is saved. Claude will read it every time you start something new. You can close ShipKit now, and open it again any time to change something.' };
@@ -333,8 +439,9 @@ function welcomeBack(step) {
   if (!returning || step.id === 'welcome') return null;
   const name = state().name ? `, ${state().name}` : '';
   if (isPending(step.id)) {
-    const what = safe(() => (step.waitingFor ? step.waitingFor(view) : null), null) || `“${step.title}”`;
-    return `Welcome back${name} — last time you were waiting for ${what}. Let’s see if it’s ready.`;
+    const what = waitingOf(step);
+    if (what) return `Welcome back${name} — last time you were waiting for ${what}. Let’s see if it’s ready.`;
+    return `Welcome back${name} — last time you chose to finish “${step.title}” later. Let’s pick it up here.`;
   }
   return `Welcome back${name} — let’s pick up where you left off: ${step.title}.`;
 }

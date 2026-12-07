@@ -49,25 +49,26 @@ export function storeKey(filename, content) {
 }
 
 export function setIds({ issuerId, teamId, teamType }) {
+  // Validate everything first, so a bad Team ID never leaves a new Issuer ID half-saved.
   if (teamType !== undefined && !TEAM_TYPES.includes(teamType)) throw new PlainError('Choose whether you enrolled as an individual or as an organization.');
+  const issuer = issuerId !== undefined ? String(issuerId).trim() : undefined;
+  if (issuer !== undefined && !ISSUER_RE.test(issuer)) throw new PlainError('The Issuer ID looks like 57246542-96fe-1a63-e053-0824d011072a (letters, numbers and dashes).');
+  const team = teamId !== undefined ? String(teamId).trim().toUpperCase() : undefined;
+  if (team !== undefined && !TEAM_RE.test(team)) throw new PlainError('The Team ID is 10 letters and numbers, like A1B2C3D4E5.');
   const out = {};
   const expo = expoToo();
-  if (issuerId !== undefined) {
-    const v = String(issuerId).trim();
-    if (!ISSUER_RE.test(v)) throw new PlainError('The Issuer ID looks like 57246542-96fe-1a63-e053-0824d011072a (letters, numbers and dashes).');
-    setSecret('ASC_ISSUER_ID', v);
-    if (expo) setSecret('EXPO_ASC_ISSUER_ID', v);
+  if (issuer !== undefined) {
+    setSecret('ASC_ISSUER_ID', issuer);
+    if (expo) setSecret('EXPO_ASC_ISSUER_ID', issuer);
     out.issuer = true;
   }
-  if (teamId !== undefined) {
-    const v = String(teamId).trim().toUpperCase();
-    if (!TEAM_RE.test(v)) throw new PlainError('The Team ID is 10 letters and numbers, like A1B2C3D4E5.');
+  if (team !== undefined) {
     // Keep a saved team type when none is sent; INDIVIDUAL only if nothing valid is saved.
     const saved = readState().apple?.teamType;
     const type = teamType ?? (TEAM_TYPES.includes(saved) ? saved : 'INDIVIDUAL');
-    patchState({ apple: { teamId: v, teamType: type } });
+    patchState({ apple: { teamId: team, teamType: type } });
     if (expo) {
-      setSecret('EXPO_APPLE_TEAM_ID', v);
+      setSecret('EXPO_APPLE_TEAM_ID', team);
       setSecret('EXPO_APPLE_TEAM_TYPE', type);
     }
     out.team = true;

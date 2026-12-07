@@ -1,47 +1,172 @@
 // Step: iPhone apps. Covers three checks: 'apple' (the App Store Connect key really
 // works), 'expo' (unless native) and 'xcode'. `service` returns all of them, so the
-// shell's Continue runs every one and the step can never be ✓ while any fails
-// (app.js accepts a string, an array or a function of the view). Each part also has
-// its own Check button (check.run) so people see progress part by part.
-import { h, para, term, callout, choice, textField, button, jobPanel, externalLink } from '../ui.js';
-import { st, isVerified, counter, part, trouble, terminalLine, asyncButton, checkNow, pickP8 } from './_shared.js';
+// shell's check runs every one and the step can never be ✓ while any fails.
+//
+// The page adapts to who the app belongs to (state apple.owner, asked in "What you'll build"):
+//   me / mine        — they enrolled themselves (Individual); we ask apple.approved.
+//   other            — the business owner enrolls and adds them to the team as Admin; we ask apple.invited.
+//   company          — either they signed the company up (apple.approved) or someone else
+//                      did and added them (apple.invited). Organization by default.
+// Parts show one at a time and fold to a one-line "✓" when done:
+//   Part 1 (now, no need to wait for Apple): Expo + Xcode.  Part 2: the Apple key, once they have access.
+import { h, para, term, callout, choice, textField, button, jobPanel, externalLink, copyButton } from '../ui.js';
+import { st, isVerified, counter, part, helperBlock, terminalLine, asyncButton, checkNow, autoCheck, pickP8, loginDone } from './_shared.js';
 
-const ui = { teamErr: '', issuerErr: '', replaceIssuer: false, keyMsg: null, showKeySteps: false, editTeam: false };
+const ui = { teamErr: '', issuerErr: '', replaceIssuer: false, keyMsg: null, showKeySteps: false, editTeam: false, keyNow: false };
 
 const isExpo = (view) => ((st(view).plans || {}).iosPath) !== 'native';
+const apple = (view) => st(view).apple || {};
+const group = (ap) => (ap.owner === 'other' || ap.owner === 'company' ? ap.owner : 'self');
+const hasAccess = (ap) => ap.approved === true || ap.invited === true;
+// They reach Apple through someone else's team (so only the owner can do owner-only clicks).
+const viaTeam = (ap) => group(ap) === 'other' || (group(ap) === 'company' && ap.invited === true);
+const expoOn = (view) => loginDone(view, 'expo', ['login-expo'], 'username');
+const part1Done = (view) => isVerified(view, 'xcode') && (!isExpo(view) || expoOn(view));
 
-function approvalPart(ctx, ap) {
-  const approved = ap.approved === true;
-  return part('Has Apple approved you?', approved,
-    choice({
-      name: 'apple-approved', value: ap.approved === true ? 'yes' : ap.approved === false ? 'no' : null,
-      options: [
-        { value: 'yes', label: 'Yes', hint: 'I got the "Welcome to the Apple Developer Program" email (or I was already a member).' },
-        { value: 'no', label: 'Not yet', hint: 'I\'m still waiting for Apple.' },
-      ],
-      onchange: async (v) => { await ctx.patch({ apple: { approved: v === 'yes' } }); ctx.rerender(); },
-    }),
-    ap.approved === false ? callout('pending',
-      h('b', null, 'Waiting for Apple (usually up to 2 days).'),
-      h('p', null, 'Do the Expo and Xcode parts below meanwhile. Then press ', h('b', null, 'Finish this later'),
-        '. When you open ShipKit again, it brings you back here.'),
-      h('p', null, 'Haven\'t started Apple\'s sign-up yet? ', button('Start it now', () => ctx.goto('waits'), { kind: 'link' }))) : '');
+// VERIFY click path: App Store Connect → Users and Access → (+) Admin; Integrations → Team Keys → Request Access.
+const OWNER_MESSAGE = 'Hi! To set up our iPhone app, could you please do two things in App Store Connect (appstoreconnect.apple.com)? '
+  + '1) Users and Access → add me with the Admin role. '
+  + '2) Users and Access → Integrations → Team Keys → click "Request Access" and accept. Only the Account Holder can do this, and only once. Thanks!';
+
+function textBox(label, text) {
+  return h('div', { class: 'sk-textbox' },
+    h('div', { class: 'sk-textbox-label' }, label),
+    h('p', { class: 'sk-textbox-text' }, text),
+    copyButton(text, 'Copy message'));
 }
 
-function teamPart(ctx, ap, n) {
-  const done = !!ap.teamId && !!ap.teamType;
-  const ownerHint = ap.owner === 'company' ? 'You said the app belongs to a company, so this is most likely Organization.'
-    : ap.owner ? 'You enrolled as yourself, so this is most likely Individual.' : '';
-  if (done && !ui.editTeam) {
-    return part('Your Team ID', true,
-      h('p', null, `Team ID ${ap.teamId}, enrolled as ${ap.teamType === 'COMPANY_OR_ORGANIZATION' ? 'an organization' : 'an individual'}. `,
-        button('Change', () => { ui.editTeam = true; ctx.rerender(); }, { kind: 'link' })));
-  }
-  return part('Your Team ID', done,
-    h('p', null, 'Your ', term('Team ID', 'A 10-character code Apple gives your developer account. It is not a secret.'), ' tells Claude which Apple account to use.'),
+// A finished part folds to one line: "✓ <text>" with an optional link to open it again.
+function doneLine(text, onClick, label = 'Show') {
+  return h('p', { class: 'sk-done-line' }, h('span', { class: 'sk-done-mark' }, '✓ '), text, ' ',
+    onClick ? button(label, onClick, { kind: 'link' }) : '');
+}
+
+// ---------- Part 1: Expo and Xcode ----------
+function expoBlock(ctx, view) {
+  const n = counter();
+  const ex = st(view).expo || {};
+  if (expoOn(view)) return doneLine(ex.username ? `Expo is connected (${ex.username}).` : 'Expo is connected.');
+  return h('div', { class: 'sk-sub' },
+    h('h4', { class: 'sk-subhead' }, 'Expo — builds your iPhone app online'),
     n.list([
-      h('span', null, 'Open ', externalLink('developer.apple.com/account', 'https://developer.apple.com/account'), ' and sign in.'),
-      'Scroll to **Membership details** and copy the **Team ID** (10 characters). Paste it below.',
+      h('span', null, 'Make a free account at ', externalLink('expo.dev/signup', 'https://expo.dev/signup'), ' — "Sign in with GitHub" is fine. (Already have one? Skip this.)'),
+      'Click **Connect Expo**. Your browser opens Expo — approve, then come back.',
+    ]),
+    jobPanel({
+      key: 'login-expo',
+      start: (opts) => ctx.call('login.start', { service: 'expo', ...(opts || {}) }),
+      labels: { start: 'Connect Expo', running: 'Waiting for you to approve in your browser…', done: 'Expo is connected', failed: 'Expo didn\'t connect', site: 'Expo', retry: 'Connect Expo' },
+      bigCode: false,
+      onDone: async () => { await ctx.refresh(); ctx.rerender(); },
+    }),
+    para({ class: 'sk-hint' }, 'Good to know: the first time Claude builds each new app, it needs you for a minute (your Apple ID and a code on your phone). Claude walks you through it then.'),
+    helperBlock(terminalLine('eas login --browser', 'Approve in the browser page that opens, then come back to ShipKit.')));
+}
+
+function xcodeBlock(ctx, view, expo) {
+  const n = counter();
+  if (isVerified(view, 'xcode')) return doneLine('Xcode is installed and ready.');
+  autoCheck(ctx, 'xcode');
+  return h('div', { class: 'sk-sub' },
+    h('h4', { class: 'sk-subhead' }, 'Xcode — Apple\'s free app-making program'),
+    para('A big download from the Mac App Store (about an hour). Claude uses it to try your app on a pretend iPhone on your screen.'),
+    n.list([
+      h('span', null, 'Install it: ', button('Open Xcode in the App Store', () => ctx.call('mac.start', { action: 'xcode' }).catch(() => {}), { kind: 'secondary' }),
+        ' (skip this if you started it earlier).'),
+      'When it\'s installed, open Xcode once. Click **Agree**, and if it offers the **iOS** platform, click **Install** (or **Download**).',
+      'In the menu bar: **Xcode** → **Settings** → **Locations**. Next to **Command Line Tools**, choose **Xcode**. Your Mac may ask for your password.',
+      ...(expo ? [] : ['Still in **Settings**, open **Accounts** → **+** → **Apple ID**, and sign in with the Apple ID on the developer team.']),
+    ]),
+    checkNow(ctx, 'xcode', 'Check Xcode'));
+}
+
+function part1(ctx, view, expo) {
+  const title = expo ? 'Part 1 — Expo and Xcode' : 'Part 1 — Xcode';
+  if (part1Done(view)) return part(title, true, doneLine(expo ? 'Expo and Xcode are ready.' : 'Xcode is ready.'));
+  return part(title, false,
+    para({ class: 'sk-hint' }, 'You can do these now — no need to wait for Apple.'),
+    expo ? expoBlock(ctx, view) : '',
+    xcodeBlock(ctx, view, expo));
+}
+
+// ---------- Part 2: Apple ----------
+function accessQuestion(ctx, ap) {
+  const g = group(ap);
+  const patch = async (p) => { await ctx.patch({ apple: p }); ctx.rerender(); };
+  if (g === 'other') {
+    return choice({
+      name: 'apple-invited', label: 'Has the owner added you to their Apple team as Admin?',
+      value: ap.invited === true ? 'yes' : ap.invited === false ? 'no' : null,
+      options: [
+        { value: 'yes', label: 'Yes, I accepted their invitation', hint: 'Apple emailed you an invitation to join their team, and you accepted it.' },
+        { value: 'no', label: 'Not yet' },
+      ],
+      onchange: (v) => patch({ invited: v === 'yes' }),
+    });
+  }
+  if (g === 'company') {
+    return choice({
+      name: 'apple-company', label: 'Is your company\'s Apple account ready?',
+      value: ap.approved === true ? 'approved' : ap.invited === true ? 'invited' : (ap.approved === false || ap.invited === false) ? 'no' : null,
+      options: [
+        { value: 'approved', label: 'Yes — I signed the company up and Apple approved it', hint: 'You got the "Welcome to the Apple Developer Program" email.' },
+        { value: 'invited', label: 'Yes — someone at the company added me to its Apple team as Admin' },
+        { value: 'no', label: 'Not yet' },
+      ],
+      onchange: (v) => patch({ approved: v === 'approved', invited: v === 'invited' }),
+    });
+  }
+  return choice({
+    name: 'apple-approved', label: 'Has Apple approved your developer account?',
+    value: ap.approved === true ? 'yes' : ap.approved === false ? 'no' : null,
+    options: [
+      { value: 'yes', label: 'Yes', hint: 'I got the "Welcome to the Apple Developer Program" email (or I was already a member).' },
+      { value: 'no', label: 'Not yet', hint: 'I\'m still waiting for Apple.' },
+    ],
+    onchange: (v) => patch({ approved: v === 'yes' }),
+  });
+}
+
+function waitingNote(ctx, ap) {
+  const g = group(ap);
+  const meanwhile = para('Do Part 1 meanwhile. You can close ShipKit — when you open it again, it brings you back here.');
+  if (g === 'other') {
+    return callout('pending', 'Waiting for the owner.',
+      para('The owner signs the business up with Apple ($99 a year; a business first needs a free D-U-N-S number, which can take several days). Then they add you to their team, and you accept Apple\'s email invitation.'), // VERIFY
+      textBox('Text this to the owner', OWNER_MESSAGE),
+      meanwhile);
+  }
+  if (g === 'company') {
+    return callout('pending', 'Waiting for Apple to approve the company.',
+      para('Apple needs the company\'s free D-U-N-S number first, which can take several days, then usually up to 2 days to approve.'), // VERIFY
+      textBox('If someone else at the company signed it up, text them this', OWNER_MESSAGE),
+      meanwhile);
+  }
+  return callout('pending', 'Waiting for Apple (usually up to 2 days).', // VERIFY
+    meanwhile,
+    h('p', null, 'Haven\'t started Apple\'s sign-up yet? ', button('Start it now', () => ctx.goto('waits'), { kind: 'link' })));
+}
+
+function accessLine(ap) {
+  if (ap.invited === true) return group(ap) === 'other' ? 'You\'re on the owner\'s Apple team.' : 'You\'re on the company\'s Apple team.';
+  return group(ap) === 'company' ? 'Apple approved the company.' : 'Apple approved your account.';
+}
+
+function teamBlock(ctx, ap) {
+  const n = counter();
+  const org = group(ap) !== 'self';
+  const defType = org ? 'COMPANY_OR_ORGANIZATION' : 'INDIVIDUAL';
+  const typeWord = (t) => (t === 'COMPANY_OR_ORGANIZATION' ? 'Organization' : 'Individual');
+  const saved = !!ap.teamId && !!ap.teamType;
+  if (saved && !ui.editTeam) {
+    return doneLine(`Team ID ${ap.teamId}, enrolled as ${ap.teamType === 'COMPANY_OR_ORGANIZATION' ? 'an organization' : 'an individual'}.`,
+      () => { ui.editTeam = true; ctx.rerender(); }, 'Change');
+  }
+  return h('div', { class: 'sk-sub' },
+    h('h4', { class: 'sk-subhead' }, 'Your Team ID'),
+    n.list([
+      h('span', null, 'Open ', externalLink('developer.apple.com/account', 'https://developer.apple.com/account'), org ? ' and sign in. If it asks which team, choose the business.' : ' and sign in.'),
+      'Scroll to **Membership details** and copy the **Team ID** (10 letters and numbers). Paste it below.',
     ]),
     textField({
       label: 'Team ID', value: ap.teamId || '', placeholder: 'A1B2C3D4E5',
@@ -49,48 +174,49 @@ function teamPart(ctx, ap, n) {
         const id = String(v || '').trim().toUpperCase();
         if (!/^[A-Z0-9]{10}$/.test(id)) { ui.teamErr = 'A Team ID is exactly 10 letters and numbers, like A1B2C3D4E5.'; ctx.rerender(); return; }
         ui.teamErr = '';
-        try { await ctx.call('apple.setIds', { teamId: id, teamType: ap.teamType || (ap.owner === 'company' ? 'COMPANY_OR_ORGANIZATION' : 'INDIVIDUAL') }); } catch (e) { ui.teamErr = e.message; }
+        try { await ctx.call('apple.setIds', { teamId: id, teamType: ap.teamType || defType }); ui.editTeam = false; } catch (e) { ui.teamErr = e.message; }
         await ctx.refresh(); ctx.rerender();
       },
     }),
     ui.teamErr ? callout('warning', ui.teamErr) : '',
-    h('p', { class: 'sk-q' }, 'How did you enroll?'),
-    ownerHint ? h('p', { class: 'sk-muted' }, ownerHint) : '',
     choice({
-      name: 'apple-team-type', value: ap.teamType || null,
+      name: 'apple-team-type', label: 'The team is enrolled as',
+      value: ap.teamType || defType,
       options: [
-        { value: 'INDIVIDUAL', label: 'Individual', hint: 'As myself (including a sole proprietor)' },
-        { value: 'COMPANY_OR_ORGANIZATION', label: 'Organization', hint: 'As a company, with a D-U-N-S number' },
-      ],
+        { value: 'INDIVIDUAL', label: 'Individual', hint: 'A person (including a one-person business without a company)' },
+        { value: 'COMPANY_OR_ORGANIZATION', label: 'Organization', hint: 'A company, with a D-U-N-S number' },
+      ].map((o) => ({ ...o, recommended: o.value === defType })),
       onchange: async (v) => {
         try { await ctx.call('apple.setIds', { teamType: v }); } catch (e) { ui.teamErr = e.message; }
         await ctx.refresh(); ctx.rerender();
       },
-    }));
+    }),
+    para({ class: 'sk-hint' }, `Not sure? Keep ${typeWord(defType)}.`));
 }
 
-function keyPart(ctx, view, ap, n) {
+function keyBlock(ctx, view, ap) {
+  const n = counter();
   const sec = view.secrets || {};
   const works = isVerified(view, 'apple');
   const issuerSaved = !!sec.ASC_ISSUER_ID;
   const keySaved = !!ap.keyId && !!sec.ASC_KEY_PATH;
-  const showSteps = !works || ui.showKeySteps;
-  const kids = [
-    h('p', null, 'An ', term('API key', 'A special password that lets a tool act for you. This one lets Claude upload your app builds to Apple — it can\'t change your payment details.'),
-      ' lets Claude send your app to Apple for testing (', term('TestFlight', 'Apple\'s way of putting a test version of your app on your own iPhone, before the App Store.'), ').'),
-  ];
-  if (!showSteps) {
-    kids.push(para('The key works.'), button('Show the steps again', () => { ui.showKeySteps = true; ctx.rerender(); }, { kind: 'link' }));
-    return part('A key that lets Claude upload your app', true, ...kids);
-  }
-  kids.push(
+  if (works && !ui.showKeySteps) return doneLine('The Apple key works.', () => { ui.showKeySteps = true; ctx.rerender(); });
+  if (issuerSaved && keySaved && !works) autoCheck(ctx, 'apple', `apple:${ap.keyId}`);
+  const team = viaTeam(ap);
+  return h('div', { class: 'sk-sub' },
+    h('h4', { class: 'sk-subhead' }, 'A key that lets Claude upload your app'),
+    h('p', null, 'An ', term('API key'),
+      ' lets Claude send your app to Apple for testing. It can\'t change payment details.'),
     n.list([
-      h('span', null, 'Open ', externalLink('App Store Connect → Users and Access → Integrations', 'https://appstoreconnect.apple.com/access/integrations/api'), ' and sign in.'),
-      'Make sure **Team Keys** is selected. If you see **Request Access**, click it and accept (one time only).',
+      h('span', null, 'Open ', externalLink('App Store Connect → Integrations', 'https://appstoreconnect.apple.com/access/integrations/api'), ' and sign in.'),
+      team
+        ? 'Make sure **Team Keys** is selected. If you see **Request Access**, only the owner (the Account Holder) can click it, the first time. Send them the message below (if you haven\'t already) and wait until they have.'
+        : 'Make sure **Team Keys** is selected. If you see **Request Access**, click it and accept (one time only).',
       'Click **Generate API Key** (or **+**). Name: **Claude Code**. Access: **App Manager**. Click **Generate**.',
       'Click **Download** next to the new key. **Apple lets you download it only once.** A file like AuthKey_ABC123XYZ9.p8 lands in your Downloads folder.',
       'Above the list of keys, find **Issuer ID** and click **Copy**. Paste it below.',
     ]),
+    team ? h('details', { class: 'sk-mini' }, h('summary', null, 'The message for the owner, to copy and text them'), textBox('Text this to the owner', OWNER_MESSAGE)) : '',
     issuerSaved && !ui.replaceIssuer
       ? h('p', null, 'Issuer ID: saved ✓ ', button('Replace', () => { ui.replaceIssuer = true; ctx.rerender(); }, { kind: 'link' }))
       : textField({
@@ -105,56 +231,31 @@ function keyPart(ctx, view, ap, n) {
         },
       }),
     ui.issuerErr ? callout('warning', ui.issuerErr) : '',
-    h('p', null, h('b', null, 'The key file: '), keySaved ? `saved ✓ (key ${ap.keyId}). ` : 'click the button, open Downloads, and pick the AuthKey_….p8 file. ShipKit moves it into a private folder on this Mac.'),
+    h('p', null, h('b', null, 'The key file: '), keySaved ? `saved ✓ (key ${ap.keyId}). ` : 'click the button, open Downloads, and pick the AuthKey_….p8 file. ShipKit moves it into a private folder on this Mac. (If your Mac asks whether ShipKit can open Downloads, click Allow.)'),
     asyncButton(keySaved ? 'Choose a different key file' : 'Choose the key file…', async () => {
       const r = await pickP8(ctx.call);
       ui.keyMsg = r && r.cancelled ? null : r && r.keyId ? `Saved key ${r.keyId}.` : null;
       await ctx.refresh(); ctx.rerender();
     }, { kind: keySaved ? 'secondary' : 'primary', busyLabel: 'Waiting for you to pick the file…' }),
     ui.keyMsg ? callout('success', ui.keyMsg) : '',
-    para('macOS may ask whether ShipKit can open your Downloads folder — click Allow.'),
     issuerSaved && keySaved ? checkNow(ctx, 'apple', 'Check the key works') : '');
-  return part('A key that lets Claude upload your app', works, ...kids);
 }
 
-function expoPart(ctx, view, n) {
-  const works = isVerified(view, 'expo');
-  const ex = st(view).expo || {};
-  return part('Expo — builds your iPhone app online', works,
-    h('p', null, term('Expo', 'A free service that turns your app\'s code into an iPhone app, on its computers instead of yours.'), ' is free.'),
-    works ? para(ex.username ? `Connected as ${ex.username}.` : 'Connected.') : n.list([
-      h('span', null, 'Make an account at ', externalLink('expo.dev/signup', 'https://expo.dev/signup'), ' — "Sign in with GitHub" is fine. (Already have one? Skip this.)'),
-      'Click **Connect Expo** below. Your browser opens Expo — approve, then come back.',
-    ]),
-    works ? '' : jobPanel({
-      key: 'login-expo',
-      start: (opts) => ctx.call('login.start', { service: 'expo', ...(opts || {}) }),
-      labels: { start: 'Connect Expo', running: 'Waiting for you to approve in your browser…', done: 'Expo is connected', failed: 'Expo didn\'t connect', site: 'Expo', retry: 'Try again' },
-      bigCode: false,
-      onDone: async () => { await ctx.refresh(); ctx.rerender(); },
-    }),
-    works ? '' : trouble(ctx, 'Having trouble?',
-      para('You can connect from Terminal instead (Terminal is the Mac\'s app for typing commands).'),
-      terminalLine('eas login --browser', 'Approve in the browser page that opens, then come back.')),
-    checkNow(ctx, 'expo', 'Check Expo'),
-    callout('info', h('b', null, 'Good to know: '),
-      'the first time Claude builds each new iPhone app, it will ask you to run one line in Terminal yourself (it starts with eas build). Apple asks for your Apple ID and a code on your phone once, to set the app up. After that, Claude does the builds on its own.'));
-}
-
-function xcodePart(ctx, view, n, expo) {
-  const works = isVerified(view, 'xcode');
-  return part('Xcode — Apple\'s app-building program', works,
-    h('p', null, term('Xcode', 'Apple\'s free program for making iPhone apps. Claude uses it to test your app on a pretend iPhone on your screen.'),
-      ' is free from the Mac App Store. It\'s a big download (about an hour).'),
-    works ? para('Xcode is installed and ready.') : h('div', null,
-      n.list([
-        h('span', null, 'Install Xcode from the App Store: ', button('Open Xcode in the App Store', () => ctx.call('mac.start', { action: 'xcode' }).catch(() => {}), { kind: 'secondary' }),
-          ' (skip this if you started it earlier).'),
-        'When it\'s installed, open Xcode once. Click **Agree** to the license, and if it asks to install the **iOS** platform, click **Install** (or **Download**).',
-        'Then in the menu bar: **Xcode** → **Settings** → **Locations**. Next to **Command Line Tools**, choose **Xcode**. Your Mac may ask for your password.',
-        ...(expo ? [] : ['Still in **Settings**, open **Accounts** → **+** → **Apple ID**, and sign in with the Apple ID you used for Apple\'s developer program.']),
-      ])),
-    checkNow(ctx, 'xcode', 'Check Xcode'));
+function part2(ctx, view, ap) {
+  const access = hasAccess(ap);
+  const title = 'Part 2 — Connect your Apple account';
+  if (!access) return part(title, false, accessQuestion(ctx, ap), (ap.approved === false || ap.invited === false) ? waitingNote(ctx, ap) : '');
+  const works = isVerified(view, 'apple');
+  const kids = [doneLine(accessLine(ap), async () => { await ctx.patch({ apple: { approved: null, invited: null } }); ctx.rerender(); }, 'Change')];
+  if (!part1Done(view) && !ui.keyNow && !works) {
+    kids.push(para('Finish Part 1 first — or, if Xcode is still downloading, start this now.'),
+      button('Do the Apple part now', () => { ui.keyNow = true; ctx.rerender(); }, { kind: 'secondary' }));
+    return part(title, false, ...kids);
+  }
+  const teamSaved = !!ap.teamId && !!ap.teamType;
+  kids.push(teamBlock(ctx, ap));
+  if (teamSaved && !ui.editTeam) kids.push(keyBlock(ctx, view, ap));
+  return part(title, works, ...kids);
 }
 
 export default {
@@ -162,7 +263,14 @@ export default {
   title: 'iPhone apps',
   applies(view) { return ((st(view).plans || {}).ios) === 'now'; },
   service(view) { return isExpo(view) ? ['apple', 'expo', 'xcode'] : ['apple', 'xcode']; },
-  waitingFor(view) { return (st(view).apple || {}).approved === true ? null : 'Apple to approve your developer account'; },
+  waitingFor(view) {
+    const ap = apple(view);
+    if (hasAccess(ap)) return null;
+    const g = group(ap);
+    if (g === 'other') return 'the owner to add you to their Apple team';
+    if (g === 'company') return 'Apple to approve your company (or someone there to add you to its Apple team)';
+    return 'Apple to approve your developer account';
+  },
   minutes(view) {
     let m = 0;
     if (!isVerified(view, 'apple')) m += 15;
@@ -170,24 +278,28 @@ export default {
     if (!isVerified(view, 'xcode')) m += 5;
     return m;
   },
+  // Ready only when every part has really been done: access to Apple, and each part's own
+  // real check has passed (Xcode, the Apple key) or the Expo login finished. The shell then
+  // runs all the checks again before the ✓.
+  ready(view) {
+    const ap = apple(view);
+    return hasAccess(ap) && isVerified(view, 'apple') && part1Done(view);
+  },
   canContinue(view) {
-    if ((st(view).apple || {}).approved !== true) return 'Apple hasn\'t approved you yet. Press Finish this later and come back when Apple\'s welcome email arrives.';
-    return true;
+    const ap = apple(view);
+    if (hasAccess(ap)) return true;
+    if (group(ap) === 'other') return 'The owner hasn\'t added you to their Apple team yet. Come back when you\'ve accepted their invitation.';
+    if (group(ap) === 'company') return 'Your company\'s Apple account isn\'t ready yet. Come back when Apple approves it, or when you\'ve been added to its team.';
+    return 'Apple hasn\'t approved you yet. Come back when Apple\'s welcome email arrives.';
   },
   render(ctx) {
     const { view } = ctx;
-    const ap = st(view).apple || {};
+    const ap = apple(view);
     const expo = isExpo(view);
-    const n = counter();
-    const body = [
-      h('p', null, term('App Store Connect', 'Apple\'s website for putting apps on iPhones — first to testers, then on the App Store.'),
+    return h('div', { class: 'sk-step' },
+      h('p', null, term('App Store Connect'),
         ' is where your apps go. This step connects it, and the tools that build the app, so Claude can do the rest.'),
-      approvalPart(ctx, ap),
-    ];
-    if (ap.approved === true) body.push(teamPart(ctx, ap, n), keyPart(ctx, view, ap, n));
-    if (expo) body.push(expoPart(ctx, view, n));
-    body.push(xcodePart(ctx, view, n, expo));
-    return h('div', { class: 'sk-step' }, ...body);
+      part1(ctx, view, expo),
+      part2(ctx, view, ap));
   },
 };
-

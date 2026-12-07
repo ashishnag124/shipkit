@@ -1,14 +1,21 @@
-// Step: Cloudflare — account (with the "click Skip" warning) and connect this Mac
-// (wrangler login as a job; fallback: the code flow, wrangler login --device).
-import { h, para, term, callout, choice, jobPanel, externalLink } from '../ui.js';
-import { st, isVerified, counter, part, trouble, terminalLine } from './_shared.js';
+// Step: Cloudflare — account (with the "click Skip" caution) and connect this Mac
+// (wrangler login as a job; Option A: the code flow, wrangler login --device).
+import { h, para, term, jobPanel, externalLink } from '../ui.js';
+import { st, isVerified, counter, part, helperBlock, terminalLine, caution, hasAccountChoice, hasAccount, loginDone } from './_shared.js';
 
-let hasAccount = null; // only shapes this screen
-
+// Connected = either login job finished, or the last real check passed, or a login recorded
+// the account's email and no check has run since. The shell's own check then decides the ✓.
 function connected(view) {
-  const j = view.jobs || {};
-  const done = (k) => j[k] && j[k].state === 'done';
-  return isVerified(view, 'cloudflare') || done('login-cloudflare') || done('login-cloudflare-device');
+  return loginDone(view, 'cloudflare', ['login-cloudflare', 'login-cloudflare-device'], 'email');
+}
+
+// The domain choice made in "What you'll build" decides what "Skip" means here.
+function skipText(view) {
+  const d = st(view).domain || {};
+  const keep = d.situation === 'elsewhere-live' && d.dnsPlan !== 'cloudflare';
+  if (keep) return 'You chose to leave your domain alone, so if Cloudflare asks you to add a website or domain, click Skip.';
+  if (d.situation && d.situation !== 'none') return 'If Cloudflare asks you to add a website or domain, click Skip for now; we\'ll add it together in the next step.';
+  return 'If Cloudflare asks you to add a website or domain, click Skip. You don\'t need one here.';
 }
 
 export default {
@@ -16,65 +23,63 @@ export default {
   title: 'Cloudflare',
   applies() { return true; },
   service: 'cloudflare',
-  minutes(view) { return isVerified(view, 'cloudflare') ? 0 : hasAccount === 'no' ? 10 : 5; },
+  minutes(view) { return isVerified(view, 'cloudflare') ? 0 : hasAccount(view, 'cloudflare') === 'no' ? 10 : 5; },
+  ready(view) { return connected(view); },
 
   render(ctx) {
     const { view } = ctx;
     const cf = st(view).cloudflare || {};
     const isOn = connected(view);
+    const has = hasAccount(view, 'cloudflare');
     const n = counter();
     const refreshAfter = async () => { await ctx.refresh(); ctx.rerender(); };
     const body = [
-      h('p', null, term('Cloudflare', 'A company that puts websites on the internet and runs the address book for domain names.'),
-        ' puts your websites on the internet. It\'s free — stay on the ', h('b', null, 'Free'), ' plan. If a Cloudflare page asks for a card, stop: you don\'t need one here.'),
+      h('p', null, term('Cloudflare'),
+        ' puts your websites on the internet. Stay on the ', h('b', null, 'Free'), ' plan. If a Cloudflare page asks for a card, stop: you don\'t need one here.'),
     ];
 
     if (!isOn) {
-      body.push(
-        h('p', { class: 'sk-q' }, 'Do you already have a Cloudflare account?'),
-        choice({
-          name: 'cf-has-account', value: hasAccount,
-          options: [{ value: 'yes', label: 'Yes, I have one' }, { value: 'no', label: 'No, not yet' }],
-          onchange: (v) => { hasAccount = v; ctx.rerender(); },
-        }),
-      );
-      if (hasAccount === 'no') {
+      body.push(hasAccountChoice(ctx, 'cloudflare', 'Cloudflare'));
+      if (has === 'no') {
         body.push(part('Make your account', false,
-          callout('warning', h('b', null, 'If Cloudflare asks you to add a website or domain, click Skip — we\'ll do that later (or never, if you chose Don\'t touch it).')),
+          caution(h('b', null, skipText(view))),
           n.list([
             h('span', null, 'Go to ', externalLink('dash.cloudflare.com/sign-up', 'https://dash.cloudflare.com/sign-up'), ' and sign up with your email.'),
             'Open the email Cloudflare sends you and confirm your address.',
-            'Close or skip any "what do you want to do" questions. Stay on the **Free** plan.',
+            'Skip any "what do you want to do" questions. Stay on the **Free** plan.',
           ])));
       }
     }
 
-    if (isOn || hasAccount) {
+    if (isOn || has) {
       body.push(part('Connect this Mac to Cloudflare', isOn,
-        ...(isOn ? [para(cf.email ? `Connected as ${cf.email}.` : 'Connected.')] : [n.list([
-          'Click **Connect Cloudflare** below. Your browser opens a Cloudflare page (sign in if asked).',
-          'The page lists many permissions — that\'s normal. Click **Allow**.',
-          'Come back to ShipKit. This page notices by itself when you\'re done.',
-        ])]),
+        isOn ? para(cf.email ? `Connected as ${cf.email}.` : 'Connected.')
+          : para('Click the button. Your browser opens a Cloudflare page (sign in if asked). It lists many permissions — that\'s normal. Click Allow, then come back here; ShipKit notices by itself.'),
         jobPanel({
           key: 'login-cloudflare',
           start: (opts) => ctx.call('login.start', { service: 'cloudflare', ...(opts || {}) }),
-          labels: { start: 'Connect Cloudflare', running: 'Waiting for you to click Allow in your browser…', done: 'Cloudflare is connected', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Try again' },
+          labels: { start: 'Connect Cloudflare', running: 'Waiting for you to click Allow in your browser…', done: 'Cloudflare is connected', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Connect Cloudflare' },
           bigCode: false,
           onDone: refreshAfter,
         }),
-        isOn ? '' : trouble(ctx, 'The browser page never finished?',
-          para('Use a code instead. Click the button below, then Copy code & open Cloudflare, paste the code there, and click Allow.'),
-          jobPanel({
-            key: 'login-cloudflare-device',
-            start: (opts) => ctx.call('login.start', { service: 'cloudflare-device', ...(opts || {}) }),
-            labels: { start: 'Connect with a code', running: 'Waiting for you to approve in your browser…', done: 'Cloudflare is connected', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Try again' },
-            bigCode: true,
-            onDone: refreshAfter,
-          }),
-          terminalLine('npx wrangler login',
-            'If it asks "Ok to proceed?", type y and press Return. A browser page opens — click Allow, then come back and press Continue.')),
       ));
+      if (!isOn) {
+        body.push(
+          h('section', { class: 'sk-option' },
+            h('h4', { class: 'sk-option-title' }, 'Option A: connect with a code instead'),
+            para({ class: 'sk-hint' }, 'If the browser page never finished, try this. ShipKit shows a code; paste it on the Cloudflare page that opens and click Allow.'),
+            jobPanel({
+              key: 'login-cloudflare-device',
+              start: (opts) => ctx.call('login.start', { service: 'cloudflare-device', ...(opts || {}) }),
+              labels: { start: 'Connect with a code', running: 'Waiting for you to approve in your browser…', done: 'Cloudflare is connected', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Connect with a code' },
+              bigCode: true,
+              onDone: refreshAfter,
+            })),
+          helperBlock(
+            terminalLine('npx wrangler login',
+              'Answer y to "Ok to proceed?". A browser page opens — click Allow, then come back to ShipKit.')),
+        );
+      }
     }
     return h('div', { class: 'sk-step' }, ...body);
   },

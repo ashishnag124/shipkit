@@ -1,9 +1,12 @@
-// Step 4: a self-refreshing checklist of what this Mac needs, one button per row.
+// Step 4: one "Install everything" button (mac.start { action: 'all' }, job mac-all) and a
+// self-refreshing checklist of what this Mac needs, in the order the installer does it.
+// Rows have no buttons of their own unless that part failed ("Try this one again").
 import { h, para, steps, callout, code, jobPanel, details, term } from '../ui.js';
 import { GLOSSARY } from '../copy.js';
 
 const st = (view) => (view && view.state) || {};
 const REFRESH_MS = 4000;
+const FAST_MS = 1500; // while installing, so the rows keep up with the progress line
 
 // Tool ids as mac_setup.sh status reports them (with the names the API doc uses as aliases).
 const TOOL_NAMES = {
@@ -11,6 +14,14 @@ const TOOL_NAMES = {
   wrangler: 'Cloudflare tool', watchman: 'watchman', pod: 'CocoaPods', eas: 'Expo tool', railway: 'Railway tool',
 };
 const ALIAS = { python3: 'python', pod: 'cocoapods' };
+// Progress labels from main ("Installing Python…") → status ids.
+const LABEL_ID = {
+  git: 'git', 'github tool': 'gh', 'node.js': 'node', python: 'python3', uv: 'uv', jq: 'jq', 'cloudflare tool': 'wrangler',
+  watchman: 'watchman', cocoapods: 'pod', 'expo tool': 'eas', 'railway tool': 'railway',
+  // raw package names, in case main passes them through
+  gh: 'gh', node: 'node', python3: 'python3', wrangler: 'wrangler', pod: 'pod', 'eas-cli': 'eas', eas: 'eas', railway: 'railway',
+};
+const labelId = (label) => LABEL_ID[String(label || '').replace(/^Installing\s+/i, '').replace(/…$|\.\.\.$/, '').trim().toLowerCase()] || null;
 
 function wantedTools(s) {
   const p = s.plans || {};
@@ -24,109 +35,104 @@ const BREW_INTEL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com
 
 let last = null;       // last mac.status result
 let lastError = '';
+let allJob = null;     // last JobView of mac-all seen by the panel
+let toolsSeen = new Set(); // tools the progress line has moved past (installed, even before status shows it)
+let lastToolLabel = null;
 
 function item(items, id) {
   return (items && (items[id] || items[ALIAS[id]])) || null;
 }
 const isOk = (it) => !!it && it.state === 'ok';
 
-function row(id, title, ok, explain, action) {
-  return h('li', { class: `mac-row ${ok ? 'is-ok' : 'is-missing'}`, 'data-row': id },
-    h('span', { class: 'sk-check-mark', 'aria-hidden': 'true' }, ok ? '✓' : ''),
-    h('span', { class: 'mac-row-title' }, title, h('span', { class: 'sk-visually-hidden' }, ok ? ' — ready' : ' — not installed yet')),
-    h('div', { class: 'mac-row-body' }, explain, ok ? null : action));
+// The parts, in the order "Install everything" does them.
+function parts(s, status) {
+  const items = (status && status.items) || {};
+  const jobs = (status && status.jobs) || {};
+  const tools = wantedTools(s);
+  const toolOk = (t) => isOk(item(items, t));
+  const shellIt = item(items, 'shellenv');
+  return [
+    { id: 'clt', ok: isOk(item(items, 'clt')) },
+    { id: 'homebrew', ok: isOk(item(items, 'homebrew')) },
+    { id: 'tools', ok: tools.every(toolOk) },
+    { id: 'shellenv', ok: isOk(shellIt) || (!shellIt && jobs['mac-shellenv'] && jobs['mac-shellenv'].state === 'done') },
+    { id: 'claude', ok: isOk(item(items, 'claude')) },
+  ];
 }
+const allReady = (view) => !!last && parts(st(view), last).every((p) => p.ok);
+const needsTerminal = (ctx, status) => {
+  if (status && typeof status.homebrewNeedsTerminal === 'boolean') return status.homebrewNeedsTerminal;
+  const intel = ctx.view && (ctx.view.arch === 'x64' || ctx.view.arch === 'x86_64');
+  return intel && !isOk(item(status && status.items, 'homebrew'));
+};
+
+const ROW = {
+  clt: { title: 'Apple’s developer tools', explain: () => para('Free tools from Apple that everything else needs.'), action: 'clt', retry: 'Install Apple’s developer tools' },
+  homebrew: { title: 'Homebrew', explain: () => para(term(...GLOSSARY.homebrew), ' lets ShipKit install the other tools for you.'), action: 'homebrew', retry: 'Install Homebrew' },
+  tools: { title: 'Developer tools', explain: () => para('The helpers Claude uses to talk to GitHub, Cloudflare and the others.'), action: 'tools', retry: 'Install the tools' },
+  shellenv: { title: 'Finishing touches', explain: (isNew) => para(isNew
+    ? 'Tells your Mac — and Claude — where the new tools are.'
+    : 'Adds ~/.local/bin and Homebrew’s shellenv line to ~/.zprofile (only once; safe to repeat).'), action: 'shellenv', retry: 'Set it up' },
+  claude: { title: 'Claude Code', explain: () => para('The version of Claude that builds apps on your Mac.'), action: 'claude', retry: 'Install Claude Code' },
+};
 
 function buildList(ctx, status) {
   const s = st(ctx.view);
   const items = (status && status.items) || {};
-  const jobs = { ...((ctx.view && ctx.view.jobs) || {}), ...((status && status.jobs) || {}) };
-  const intel = ctx.view && (ctx.view.arch === 'x64' || ctx.view.arch === 'x86_64');
+  const list = parts(s, status);
+  const running = allJob && allJob.state === 'running';
+  const failed = allJob && allJob.state === 'failed';
+  const firstMissing = list.find((p) => !p.ok);
   const refresh = () => poll(ctx, true, gen);
-  const isNew = ctx.level === 'new';
+  const intelBrew = needsTerminal(ctx, status);
 
-  const clt = isOk(item(items, 'clt'));
-  const brew = isOk(item(items, 'homebrew'));
-  const tools = wantedTools(s);
-  const toolsOk = tools.every((t) => isOk(item(items, t)));
-  const claudeIt = item(items, 'claude');
-  const claudeOk = isOk(claudeIt);
-  const shellIt = item(items, 'shellenv');
-  const shellOk = isOk(shellIt) || (!shellIt && jobs['mac-shellenv'] && jobs['mac-shellenv'].state === 'done');
+  const rows = list.map((p) => {
+    const r = ROW[p.id];
+    const isCurrent = !p.ok && firstMissing === p;
+    const now = running && isCurrent;
+    const attention = failed && isCurrent;
+    const body = [r.explain(ctx.level === 'new')];
 
-  const rows = [];
+    if (p.id === 'tools') {
+      const tools = wantedTools(s);
+      body.push(h('ul', { class: 'mac-tools', 'aria-label': 'Tools' }, tools.map((t) => {
+        const ok = isOk(item(items, t)) || toolsSeen.has(t);
+        const busy = now && !ok && labelId(lastToolLabel) === t;
+        return h('li', { class: ok ? 'ok' : busy ? 'busy' : '' }, `${ok ? '✓ ' : ''}${TOOL_NAMES[t]}`);
+      })));
+    }
+    if (p.id === 'homebrew' && !p.ok && intelBrew) body.push(intelSteps());
+    if (now) body.push(para({ class: 'mac-now' }, (allJob.waitingOn ? 'Your turn — see the yellow box above.' : 'Working on this now…')));
+    if (attention && !(p.id === 'homebrew' && intelBrew)) {
+      body.push(jobPanel({
+        key: `mac-${r.action}`, start: () => ctx.call('mac.start', { action: r.action }), onDone: refresh, small: true,
+        labels: { start: 'Try this one again', running: 'Trying again…', done: 'Done.', failed: 'That part still didn’t work.', retry: 'Try this one again' },
+      }));
+    }
 
-  rows.push(row('clt', 'Apple’s developer tools', clt,
-    para('Free tools from Apple that everything else needs.'),
-    jobPanel({
-      key: 'mac-clt', start: () => ctx.call('mac.start', { action: 'clt' }), onDone: refresh,
-      labels: {
-        start: 'Install Apple’s developer tools',
-        running: 'Asking Apple…',
-        done: 'Apple’s window should be open: click Install, then Agree. It takes 5–15 minutes. This row turns green by itself when it’s finished.',
-      },
-    })));
+    const state = p.ok ? 'is-ok' : now ? 'is-now' : attention ? 'is-attention' : 'is-missing';
+    const said = p.ok ? ' — ready' : now ? ' — installing now' : attention ? ' — didn’t finish' : ' — not installed yet';
+    return h('li', { class: `mac-row ${state}`, 'data-row': p.id },
+      h('span', { class: 'sk-check-mark', 'aria-hidden': 'true' }, p.ok ? '✓' : attention ? '!' : ''),
+      h('span', { class: 'mac-row-title' }, r.title, h('span', { class: 'sk-visually-hidden' }, said)),
+      h('div', { class: 'mac-row-body' }, ...body));
+  });
 
-  let brewAction;
-  if (intel) {
-    brewAction = h('div', null,
-      callout('info', 'This Mac needs one line typed in Terminal',
-        para('On this kind of Mac (one with an Intel chip), Homebrew can only be installed from ', term(...GLOSSARY.terminal),
-          '. It’s the official command from brew.sh, and it’s the only time ShipKit asks you to use Terminal.')),
-      steps([
-        'Open Terminal: press ⌘ and Space together, type Terminal, and press Return.',
-        h('span', null, 'Click Copy below, click in the Terminal window, press ⌘V, then Return.', code(BREW_INTEL)),
-        'When it asks for a password, type your Mac login password. Nothing appears while you type — that’s normal. Press Return.',
-        'When it says “Press RETURN/ENTER to continue”, press Return. It then works for several minutes.',
-        'When it’s finished, close Terminal. This row turns green by itself.',
-      ]));
-  } else {
-    brewAction = jobPanel({
-      key: 'mac-homebrew', start: () => ctx.call('mac.start', { action: 'homebrew' }), onDone: refresh, disabled: !clt,
-      labels: {
-        start: 'Install Homebrew',
-        running: 'Downloading Homebrew’s official installer…',
-        done: 'Apple’s installer is open: click Continue → Agree → Install, then type your Mac password. This row turns green by itself when it’s finished.',
-      },
-    });
-  }
-  rows.push(row('homebrew', 'Homebrew', brew,
-    h('div', null,
-      para(term(...GLOSSARY.homebrew), ' lets ShipKit install the other tools without asking for your password each time.'),
-      !clt && !intel ? para({ class: 'sk-hint' }, 'Do Apple’s developer tools first — this button turns on when they’re ready.') : null),
-    brewAction));
+  return { node: h('ul', { class: 'mac-list' }, rows), ready: list.filter((p) => p.ok).length, total: list.length };
+}
 
-  rows.push(row('tools', 'Developer tools', toolsOk,
-    h('div', null,
-      para('The helpers Claude uses to talk to GitHub, Cloudflare and the others.'),
-      h('ul', { class: 'mac-tools', 'aria-label': 'Tools' }, tools.map((t) => {
-        const ok = isOk(item(items, t));
-        return h('li', { class: ok ? 'ok' : '' }, `${ok ? '✓ ' : ''}${TOOL_NAMES[t]}`);
-      })),
-      !brew ? para({ class: 'sk-hint' }, 'Install Homebrew first — this button turns on when it’s ready.') : null),
-    jobPanel({
-      key: 'mac-tools', start: () => ctx.call('mac.start', { action: 'tools' }), onDone: refresh, disabled: !brew,
-      labels: { start: 'Install all', running: 'Installing — this takes a few minutes. No password needed.', done: 'Installed.' },
-    })));
-
-  rows.push(row('claude', 'Claude Code', claudeOk,
-    para(claudeIt ? 'The version of Claude that builds apps on your Mac.' : 'The version of Claude that builds apps on your Mac. ShipKit hasn’t checked for it yet.'),
-    jobPanel({
-      key: 'mac-claude', start: () => ctx.call('mac.start', { action: 'claude' }), onDone: refresh,
-      labels: { start: 'Install Claude Code', running: 'Installing Claude Code…', done: 'Installed.' },
-    })));
-
-  rows.push(row('shellenv', 'Terminal settings', shellOk,
-    para(isNew
-      ? 'Adds two lines to a small settings file so new Terminal windows — and Claude — can find these tools.'
-      : 'Adds ~/.local/bin and Homebrew’s shellenv line to ~/.zprofile (only once; safe to repeat).'),
-    jobPanel({
-      key: 'mac-shellenv', start: () => ctx.call('mac.start', { action: 'shellenv' }), onDone: refresh, disabled: !brew && !intel,
-      labels: { start: 'Set it up', running: 'Updating…', done: 'Done.' },
-    })));
-
-  const ready = [clt, brew, toolsOk, claudeOk, shellOk].filter(Boolean).length;
-  return { node: h('ul', { class: 'mac-list' }, rows), ready, total: 5 };
+function intelSteps() {
+  return h('div', null,
+    callout('info', 'This Mac needs one line typed in Terminal',
+      para('On this kind of Mac (one with an Intel chip), Homebrew can only be installed from ', term(...GLOSSARY.terminal),
+        '. It’s the official command from brew.sh, and it’s the only time ShipKit asks you to use Terminal.')),
+    steps([
+      'Open Terminal: press ⌘ and Space together, type Terminal, and press Return.',
+      h('span', null, 'Click Copy below, click in the Terminal window, press ⌘V, then Return.', code(BREW_INTEL)),
+      'When it asks for a password, type your Mac login password. Nothing appears while you type — that’s normal. Press Return.',
+      'When it says “Press RETURN/ENTER to continue”, press Return. It then works for several minutes.',
+      'When it’s finished, close Terminal. This row turns green by itself; then click Install everything again.',
+    ]));
 }
 
 let timer = null;
@@ -137,8 +143,9 @@ async function poll(ctx, now, mine = gen) {
   clearTimeout(timer);
   const host = document.getElementById('mac-checklist');
   if (!host) return; // step left the screen
+  const every = allJob && allJob.state === 'running' ? FAST_MS : REFRESH_MS;
   if (!now) {
-    timer = setTimeout(() => poll(ctx, true, mine), REFRESH_MS);
+    timer = setTimeout(() => poll(ctx, true, mine), every);
     return;
   }
   if (busy) return; // the request in flight reschedules the loop
@@ -147,14 +154,19 @@ async function poll(ctx, now, mine = gen) {
     const r = await ctx.call('mac.status').finally(() => { busy = false; });
     if (mine !== gen) { last = r; poll(ctx, true, gen); return; }
     lastError = '';
-    const sig = JSON.stringify([r && r.items, r && r.jobs && Object.fromEntries(Object.entries(r.jobs).map(([k, j]) => [k, j && j.state]))]);
-    const prevSig = last ? JSON.stringify([last.items, last.jobs && Object.fromEntries(Object.entries(last.jobs).map(([k, j]) => [k, j && j.state]))]) : null;
+    const sigOf = (x) => JSON.stringify([x && x.items, x && x.homebrewNeedsTerminal, x && x.jobs && Object.fromEntries(Object.entries(x.jobs).map(([k, j]) => [k, j && j.state]))]);
+    const changed = !last || sigOf(r) !== sigOf(last);
+    const wasReady = allReady(ctx.view);
     last = r;
-    if (sig !== prevSig) draw(ctx);
+    if (changed) draw(ctx);
+    // Tell the shell straight away when everything is in, so it can run the check.
+    if (!wasReady && allReady(ctx.view)) ctx.refresh().catch(() => {});
   } catch (err) {
     if (!err.connection) { lastError = err.message; draw(ctx); }
   }
-  if (mine === gen && document.getElementById('mac-checklist')) timer = setTimeout(() => poll(ctx, true, mine), REFRESH_MS);
+  if (mine === gen && document.getElementById('mac-checklist')) {
+    timer = setTimeout(() => poll(ctx, true, mine), allJob && allJob.state === 'running' ? FAST_MS : REFRESH_MS);
+  }
 }
 
 function draw(ctx) {
@@ -162,10 +174,73 @@ function draw(ctx) {
   if (!host) return;
   if (!last) { host.replaceChildren(para({ class: 'mac-refresh' }, 'Looking at what’s installed…')); return; }
   const built = buildList(ctx, last);
+  const running = allJob && allJob.state === 'running';
   host.replaceChildren(
-    para({ class: 'mac-refresh', role: 'status' }, `${built.ready} of ${built.total} ready. This list updates by itself every few seconds.`),
+    running ? '' : para({ class: 'mac-refresh', role: 'status' }, `${built.ready} of ${built.total} ready. This list updates by itself.`),
     built.node,
     lastError ? callout('pending', 'ShipKit couldn’t look just now', para(lastError)) : '');
+  drawButton(ctx);
+}
+
+// The one big button. Hidden once everything is in.
+let panel = null;
+let expect = null;
+function drawButton(ctx) {
+  const host = document.getElementById('mac-action');
+  if (!host) return;
+  const running = allJob && allJob.state === 'running';
+  if (allReady(ctx.view) && !running) {
+    panel = null;
+    host.replaceChildren(callout('success', 'Everything this Mac needs is installed.'));
+    return;
+  }
+  if (!panel || !host.contains(panel)) {
+    panel = jobPanel({
+      key: 'mac-all',
+      start: () => ctx.call('mac.start', { action: 'all' }),
+      onDone: () => poll(ctx, true, gen),
+      onUpdate: (job) => onJob(ctx, job),
+      labels: {
+        start: 'Install everything',
+        running: 'Installing — you can watch the list below.',
+        done: 'Installed.',
+        failed: 'The install stopped before it finished',
+        retry: 'Install everything',
+      },
+    });
+    panel.classList.add('mac-all');
+    expect = whatYoullSee();
+    host.replaceChildren(expect, panel);
+  }
+  // Before Apple's pop-up appears, say what to click in it.
+  expect.hidden = !last || !!(allJob && allJob.state && allJob.state !== 'none');
+}
+
+function onJob(ctx, job) {
+  const before = allJob && allJob.state;
+  const beforeWait = allJob && allJob.waitingOn;
+  const prevId = labelId(lastToolLabel);
+  allJob = job;
+  const p = job && job.progress;
+  const id = p && labelId(p.label);
+  if (id && prevId && prevId !== id) toolsSeen.add(prevId);
+  if (id) lastToolLabel = p.label;
+  if (job && job.state !== 'running') { toolsSeen = new Set(); lastToolLabel = null; }
+  if (before !== (job && job.state) || (id && id !== prevId) || beforeWait !== (job && job.waitingOn)) {
+    // Keep the rows in step with the progress line.
+    if (last) draw(ctx); else drawButton(ctx);
+    if (before !== (job && job.state)) poll(ctx, true, gen);
+  }
+}
+
+function whatYoullSee() {
+  return h('div', { class: 'mac-expect' },
+    h('strong', null, 'What you’ll see'),
+    steps([
+      h('span', null, 'A small Apple window opens. Click ', h('b', null, 'Install'), ' — not “Get Xcode” — then Agree. (5–15 minutes.)'),
+      h('span', null, 'Then Apple’s installer opens for Homebrew. Click ', h('b', null, 'Continue → Agree → Install'), ', and type your Mac password if asked.'),
+      'After that it carries on by itself — no more passwords. Each row below turns green when it’s done.',
+    ]));
 }
 
 export default {
@@ -174,16 +249,19 @@ export default {
   applies() { return true; },
   service: 'prereqs',
   minutes() { return 10; },
+  later: false, // the next steps need these tools: no "Finish this later" while installing
+  ready(view) { return allReady(view); },
 
   render(ctx) {
     const host = h('div', { id: 'mac-checklist', 'aria-live': 'polite' });
+    const action = h('div', { id: 'mac-action' });
+    panel = null; expect = null;
     // Draw what we know at once, then keep it fresh.
     const mine = ++gen;
-    queueMicrotask(() => { draw(ctx); poll(ctx, true, mine); });
+    queueMicrotask(() => { draw(ctx); drawButton(ctx); poll(ctx, true, mine); });
     return h('div', null,
-      para({ class: 'lede' }, 'A few free tools let Claude do the technical work for you. Click each button in order — each one turns green when it’s done. You can wait here or carry on; they keep installing in the background.'),
-      ctx.level === 'new' ? callout('info', 'Pop-ups from Apple are expected',
-        para('Some buttons open Apple’s own installer windows. They’re safe — click Install or Continue, and type your Mac password if asked.')) : null,
+      para({ class: 'lede' }, 'A few free tools let Claude do the technical work for you. The next steps need them, so ShipKit installs them all now — one button, and it tells you when it needs you.'),
+      action,
       host,
       details('Having trouble?',
         para('If a row stays grey long after its installer finished, quit ShipKit and open it again — it checks everything from scratch.'),

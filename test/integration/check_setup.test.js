@@ -30,7 +30,7 @@ test('--record marks a failing login as ok:false', () => {
 test('a ✅ does not outweigh a ❌ in the same service', () => {
   const r = bash(home, 'check_setup.sh', ['--record', 'github'], { env: { GH_TOKEN: 'x' } });
   assert.match(r.stdout, /✅ GitHub: logged in as octo-test/);
-  assert.match(r.stdout, /❌ GH_TOKEN is set/);
+  assert.match(r.stdout, /❌ A saved GitHub token \(GH_TOKEN\) is set/);
   assert.equal(verified(home).github.ok, false);
 });
 
@@ -108,4 +108,72 @@ test('without node, checking still runs but says it is guessing the choices', ()
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(r.stderr, /Node\.js not found: can't read your choices/);
   assert.match(r.stdout, /✅ GitHub: logged in as octo-test/);
+});
+
+// ---------- R3-13: domain parts, and every ❌ says what to do ----------
+const domainLines = (out) => out.split('== domain\n')[1].split('\n\n')[0].split('\n').filter(Boolean);
+
+test('domain moving to Cloudflare: while nameservers are not Cloudflare\'s, only that item is ❌', () => {
+  stub(home, 'dig', 'echo ns07.domaincontrol.com.; echo ns08.domaincontrol.com.');
+  stateSet(home, 'domain', { name: 'example.test', situation: 'cloudflare' });
+  const r = bash(home, 'check_setup.sh', ['--record', 'domain']);
+  assert.equal(r.code, 1);
+  const lines = domainLines(r.stdout);
+  assert.equal(lines.length, 1, lines.join('\n'));
+  assert.match(lines[0], /^❌ Domain example\.test: Cloudflare isn't active for it yet — change the nameservers where you bought it/);
+  assert.doesNotMatch(r.stdout, /DNS token|Zone ID/);
+  assert.equal(verified(home).domain.ok, false);
+});
+
+test('domain on Cloudflare: then the DNS token and the Zone ID are checked', () => {
+  stateSet(home, 'domain', { name: 'example.test', situation: 'cloudflare' });
+  let r = bash(home, 'check_setup.sh', ['--record', 'domain']);
+  assert.deepEqual(domainLines(r.stdout), [
+    '✅ Domain example.test: active on Cloudflare',
+    '❌ Cloudflare DNS token: not saved yet — save it in the Domain step',
+    '❌ Zone ID: not saved yet — get it in the Domain step',
+  ]);
+  assert.equal(verified(home).domain.ok, false);
+  const cfg = join(home, '.config', 'ai-builder');
+  mkdirSync(cfg, { recursive: true, mode: 0o700 });
+  writeFileSync(join(cfg, 'secrets.env'), "CLOUDFLARE_DNS_API_TOKEN='cfFAKEtok3nAAAAbbbbCCCCddddEEEEffff1234'\n", { mode: 0o600 });
+  stateSet(home, 'domain', { name: 'example.test', situation: 'cloudflare', zoneId: '023e105f4ecef8ad9ca31a8372d0c353' });
+  r = bash(home, 'check_setup.sh', ['--record', 'domain']);
+  assert.deepEqual(domainLines(r.stdout), ['✅ Domain example.test: active on Cloudflare', '✅ Cloudflare DNS token: active', '✅ Zone ID saved']);
+  assert.equal(verified(home).domain.ok, true);
+  stub(home, 'curl', 'exit 7');
+  r = bash(home, 'check_setup.sh', ['domain']);
+  assert.match(r.stdout, /❌ Cloudflare DNS token: couldn't reach Cloudflare to check it — check your internet connection/);
+});
+
+test('domain left as it is passes with one line', () => {
+  stateSet(home, 'domain', { name: 'example.test', situation: 'elsewhere-live', dnsPlan: 'keep' });
+  const r = bash(home, 'check_setup.sh', ['--record', 'domain']);
+  assert.deepEqual(domainLines(r.stdout), ['✅ Domain example.test: left exactly as it is (by choice)']);
+});
+
+test('every ❌ line says what to do in plain words and never sends the person to Terminal', () => {
+  stub(home, 'gh', 'exit 1');
+  stub(home, 'wrangler', 'echo "You are not authenticated. Please run wrangler login."');
+  stub(home, 'railway', 'exit 1');
+  stub(home, 'eas', 'echo "Not logged in"; exit 1');
+  stub(home, 'xcodebuild', 'exit 1');
+  stub(home, 'git', 'exit 1');
+  stub(home, 'dig', 'echo ns1.example.net.');
+  stateSet(home, 'plans', { ios: 'now', data: 'railway' });
+  stateSet(home, 'domain', { name: 'example.test', situation: 'buy' });
+  const cfg = join(home, '.config', 'ai-builder');
+  mkdirSync(cfg, { recursive: true, mode: 0o700 });
+  writeFileSync(join(cfg, 'secrets.env'), "ASC_KEY_ID='FAKEKEY9Z8'\n", { mode: 0o644 });
+  const r = bash(home, 'check_setup.sh', [], { env: { GH_TOKEN: 'x', CLOUDFLARE_API_TOKEN: 'y', RAILWAY_TOKEN: 'z' } });
+  const bad = r.stdout.split('\n').filter((l) => l.startsWith('❌'));
+  assert.ok(bad.length >= 10, r.stdout);
+  for (const l of bad) {
+    assert.match(l, / — \S/, l);
+    assert.doesNotMatch(l, /Terminal|chmod|run:/, l);
+  }
+  for (const want of ['GitHub: not connected yet — click Connect GitHub', 'Cloudflare: not connected yet — click Connect Cloudflare', 'Railway: not connected yet — click Connect Railway', 'Expo: not connected yet — click Connect Expo']) {
+    assert.ok(bad.some((l) => l.includes(want)), want);
+  }
+  assert.match(r.stdout, /^== github$/m);
 });

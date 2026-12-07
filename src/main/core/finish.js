@@ -2,7 +2,7 @@
 // then the memory files with only verified facts. No Electron imports.
 import { mkdirSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { HOME, patchState, readState, services, isVerified, writeMemoryFiles } from '../../../resources/scripts/lib.mjs';
+import { HOME, dnsOnCloudflare, patchState, readState, services, isVerified, writeMemoryFiles } from '../../../resources/scripts/lib.mjs';
 
 const NAMES = { prereqs: 'Mac tools', github: 'GitHub', cloudflare: 'Cloudflare', railway: 'Railway', domain: 'your domain', apple: 'App Store Connect', expo: 'Expo', xcode: 'Xcode' };
 const tilde = (p) => (p.startsWith(HOME + sep) ? '~' + p.slice(HOME.length) : p);
@@ -14,15 +14,29 @@ export function projectsDir(state) {
   return abs.startsWith(HOME + sep) ? abs : null;
 }
 
+// A failing service whose only ❌ lines are waiting on someone else (Apple's approval,
+// the nameserver change reaching Cloudflare) is "waiting", not broken.
+const WAITING_RE = {
+  apple: /hasn't finished approving|not approved yet|waiting for Apple/i,
+  domain: /isn't active for it yet|not active on Cloudflare yet|nameservers are not Cloudflare's yet/i,
+};
+export function waitingOnly(service, { ok, items }) {
+  const re = WAITING_RE[service];
+  const bad = (items || []).filter((i) => i.status === 'bad');
+  return !ok && !!re && bad.length > 0 && bad.every((i) => re.test(i.text));
+}
+
 // runCheck(service) -> {ok, items}; it must record the result (recordVerified).
 export async function runFinish({ runCheck }, task) {
   const dir = projectsDir(readState());
   if (dir) mkdirSync(dir, { recursive: true, mode: 0o755 });
   else task.line('The projects folder must be inside your home folder, so it was not created.');
   const list = services(readState());
+  const details = {};
   for (const [i, svc] of list.entries()) {
     task.progress(i, list.length, NAMES[svc] || svc);
-    await runCheck(svc);
+    const r = await runCheck(svc);
+    details[svc] = { ok: !!r.ok, items: r.items || [] };
   }
   task.progress(list.length, list.length, '');
   const files = writeMemoryFiles(readState());
@@ -30,6 +44,10 @@ export async function runFinish({ runCheck }, task) {
   return {
     connected: list.filter((k) => isVerified(s, k)),
     notYet: list.filter((k) => !isVerified(s, k)),
+    details,
+    // The domain path "left as it is": list it as untouched, not as Connected.
+    untouchedDomain: list.includes('domain') && s.domain?.name && !dnsOnCloudflare(s) ? s.domain.name : null,
+    waiting: list.filter((k) => details[k] && waitingOnly(k, details[k])),
     files: files.map(tilde),
     projectsDir: dir ? tilde(dir) : null,
   };

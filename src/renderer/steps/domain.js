@@ -14,36 +14,43 @@ const cleanDomain = (v) => String(v || '').trim().toLowerCase().replace(/^https?
 
 // Registrar click paths. Taken from legacy references/domain-dns.md and the round-2
 // window, with GoDaddy's "Domain Portfolio" wording from HANDOFF §5. Re-verify.
+//   open: get to the domain's settings; dnssec: where DNSSEC is; ns: get to the nameserver
+//   boxes; save: what to click once both nameservers are pasted in.
 const REG = {
   GoDaddy: {
     site: ['godaddy.com', 'https://www.godaddy.com'],
     open: (d) => `Sign in and go to **Domain Portfolio**. Click **${d}**, then **DNS**.`,
     dnssec: 'On that DNS page, look for **DNSSEC**. If it\'s on, turn it off.',
-    ns: 'On the same DNS page, open **Nameservers** → **Change Nameservers** → choose **I\'ll use my own nameservers**. Paste the two Cloudflare nameservers, one in each box, and click **Save**. GoDaddy shows a warning: click **Continue**. It may email you a verification code — type it in.',
+    ns: 'On the same DNS page, open **Nameservers** → **Change Nameservers** → choose **I\'ll use my own nameservers**.',
+    save: 'Click **Save**. GoDaddy shows a warning: click **Continue**. It may email you a verification code — type it in.',
   },
   Squarespace: {
     site: ['account.squarespace.com/domains', 'https://account.squarespace.com/domains'],
     open: (d) => `Sign in and click **${d}**.`,
     dnssec: 'On the domain\'s page, look for **DNSSEC**. If it\'s on, turn it off.',
-    ns: 'Click **DNS** → **Domain Nameservers** → **Use Custom Nameservers**. Enter both Cloudflare nameservers and click **Save**.',
+    ns: 'Click **DNS** → **Domain Nameservers** → **Use Custom Nameservers**.',
+    save: 'Click **Save**.',
   },
   Namecheap: {
     site: ['namecheap.com', 'https://www.namecheap.com'],
     open: (d) => `Sign in, go to **Domain List**, and click **Manage** next to **${d}**.`,
     dnssec: 'Open the **Advanced DNS** tab. If **DNSSEC** is on, switch it off.',
-    ns: 'Go back to **Domain List** → **Manage**, find **Nameservers**, and choose **Custom DNS**. Enter both Cloudflare nameservers and click the green check mark.',
+    ns: 'Go back to **Domain List** → **Manage**, find **Nameservers**, and choose **Custom DNS**.',
+    save: 'Click the green check mark.',
   },
   Porkbun: {
     site: ['porkbun.com', 'https://porkbun.com'],
     open: (d) => `Sign in, go to **Domain Management**, and open **Details** for **${d}**.`,
     dnssec: 'In that panel, find **DNSSEC**. If any records are listed there, remove them.',
-    ns: 'In the same panel, find **Authoritative Nameservers** → **Edit**. Replace what\'s there with the two Cloudflare nameservers and click **Submit**.',
+    ns: 'In the same panel, find **Authoritative Nameservers** → **Edit**, and delete what\'s there.',
+    save: 'Click **Submit**.',
   },
   Other: {
     site: null,
     open: (d) => `Sign in where you bought **${d}** and open that domain's settings.`,
     dnssec: 'Look for **DNSSEC**. If it\'s on, turn it off.',
-    ns: 'Look for **Nameservers** (sometimes under **DNS settings**). Choose **custom** nameservers, enter both Cloudflare nameservers, and save.',
+    ns: 'Look for **Nameservers** (sometimes under **DNS settings**) and choose **custom** nameservers.',
+    save: 'Save.',
   },
 };
 const REG_NAMES = ['GoDaddy', 'Squarespace', 'Namecheap', 'Porkbun', 'Other'];
@@ -55,7 +62,7 @@ const ui = {
   cmp: new Map(), // domain → dns.compare result
   buy: { name: '', price: '', confirmed: false },
   regPicker: false,
-  zoneErr: '',
+  zone: new Map(), // domain → { busy } | { error } — the automatic Zone ID lookup
   nameErr: '',
   emailLate: false,
 };
@@ -85,7 +92,7 @@ function nameField(ctx, d, label = 'Your domain name') {
 function registrarPart(ctx, d) {
   const reg = d.registrar && d.registrar !== 'Cloudflare' ? d.registrar : '';
   if (reg && !ui.regPicker) {
-    return h('p', { class: 'sk-muted' }, `Your domain is registered at ${reg}. `,
+    return h('p', { class: 'sk-muted' }, `The company that holds your domain's name: ${reg === 'Other' ? 'somewhere else' : reg}. `,
       button('Not right? Change it', () => { ui.regPicker = true; ctx.rerender(); }, { kind: 'link' }));
   }
   return h('div', null,
@@ -121,20 +128,27 @@ function nsActive(view, d) {
   const r = nsState(d);
   return isVerified(view, 'domain') || !!(r && r.onCloudflare);
 }
+// "Waiting for Cloudflare" shows only after the person has pressed "Check if it's switched"
+// and it wasn't yet (remembered as domain.nsCheckedAt, so it survives reopening). The quiet
+// lookup when the step opens only ever reveals success.
 function nsCheckBlock(ctx, d) {
   const r = nsState(d);
   let result = '';
   if (r && r.error) result = problem(r);
   else if (r && r.onCloudflare) result = callout('success', `${d.name} is now run by Cloudflare.`);
-  else if (r) {
+  else if (r && d.nsCheckedAt) {
     result = callout('pending',
-      h('b', null, 'Waiting for Cloudflare (usually under an hour, sometimes longer).'),
-      h('p', null, 'You don\'t need to keep ShipKit open. Press ', h('b', null, 'Finish this later'),
-        ' below. When you come back, ShipKit brings you to this step and checks again. Cloudflare also emails you when your domain is active.'),
+      h('b', null, 'Not switched yet. Waiting for Cloudflare (usually under an hour, sometimes longer).'),
+      h('p', null, 'You don\'t need to keep ShipKit open, and you can carry on with the other steps. When you come back to this step, ShipKit checks again by itself. Cloudflare also emails you when your domain is active.'),
       r.nameservers && r.nameservers.length ? h('p', { class: 'sk-muted' }, `Right now the internet still sees: ${r.nameservers.join(', ')}`) : '');
   }
   return h('div', { class: 'sk-check' },
-    asyncButton('Check nameservers now', async () => { await runNs(ctx, d); ctx.rerender(); }, { busyLabel: 'Checking…' }),
+    asyncButton('Check if it\'s switched', async () => {
+      await runNs(ctx, d);
+      const now = nsState(d);
+      if (now && !now.error && !now.onCloudflare && !d.nsCheckedAt) await ctx.patch({ domain: { nsCheckedAt: new Date().toISOString() } });
+      ctx.rerender();
+    }, { kind: 'primary', busyLabel: 'Checking…' }),
     result);
 }
 
@@ -142,57 +156,84 @@ function nsCheckBlock(ctx, d) {
 function addToCloudflareSteps(d) {
   return [
     h('span', null, 'Open ', externalLink('Cloudflare', 'https://dash.cloudflare.com'), ' and click ', h('b', null, 'Add a domain'), ' (it may say ', h('b', null, 'Add'), ' → ', h('b', null, 'Connect a domain'), ').'),
-    `Type **${d.name}**, keep **Quick scan for DNS records** selected, and continue.`,
-    'Choose the **Free** plan.',
-    h('span', null, 'Cloudflare shows two ', term('nameservers', 'The two addresses that tell the internet which company runs your domain\'s address book.'),
-      ', like ', h('i', null, 'ada.ns.cloudflare.com'), '. Leave that page open — you\'ll need them in a moment.'),
+    `Type **${d.name}**, keep **Quick scan for DNS records** selected, continue, and choose the **Free** plan.`,
+    h('span', null, 'Cloudflare shows two ', term('nameservers'),
+      ', like ', h('i', null, 'ada.ns.cloudflare.com'), '. Leave that browser tab open — you\'ll copy them in a moment.'),
   ];
 }
 
 function switchSteps(d) {
   const reg = REG[d.registrar] || REG.Other;
   const open = reg.site
-    ? h('span', null, 'Open ', externalLink(reg.site[0], reg.site[1]), '. ', rich(reg.open(d.name)))
-    : reg.open(d.name);
+    ? h('span', null, 'In a new browser tab, open ', externalLink(reg.site[0], reg.site[1]), '. ', rich(reg.open(d.name)))
+    : rich(reg.open(d.name));
   return [
     open,
-    h('span', null, rich('**Turn off DNSSEC first.** '),
-      term('DNSSEC', 'A security seal on your domain\'s address book. It must be off while the address book moves, or the domain stops working.'),
-      ': ', rich(reg.dnssec), ' If you had to turn it off, wait a few hours before the next step so the change settles.'),
-    h('span', null, rich('**Change the nameservers.** '), rich(reg.ns)),
-    'Back on the Cloudflare page, click **Check nameservers now**.',
+    // VERIFY: "about an hour" after turning DNSSEC off (depends on the old DS record's TTL at the registry).
+    h('span', null, h('b', null, 'Turn off ', term('DNSSEC'), ' first. '), rich(reg.dnssec), ' If it was on and you just turned it off, wait about an hour before the next step (ShipKit will keep your place).'),
+    h('span', null, rich('**Change the nameservers.** '), rich(reg.ns), ' ',
+      rich('Then copy them across: in the Cloudflare tab, click **Copy** next to the first nameserver and paste it into the first box; do the same for the second. '),
+      rich(reg.save)),
+    'Come back to ShipKit and click **Check if it\'s switched** below.',
   ];
 }
 
-// ---------- Part 2: the DNS token and Zone ID ----------
+// ---------- Part 2: the DNS token, then the Zone ID is found automatically ----------
+// domain.zone (no args) looks up and saves the Zone ID using the saved DNS token.
+async function findZone(ctx, d) {
+  ui.zone.set(d.name, { busy: true });
+  ctx.rerender();
+  try {
+    await ctx.call('domain.zone');
+    ui.zone.delete(d.name);
+    await ctx.refresh();
+  } catch (e) {
+    ui.zone.set(d.name, { error: (e && e.message) || 'ShipKit couldn\'t find your domain on Cloudflare.' });
+  }
+  ctx.rerender();
+}
+
+function zoneBlock(ctx, d) {
+  if (d.zoneId) return callout('success', 'Found your domain on Cloudflare ✓');
+  const z = ui.zone.get(d.name);
+  if (!z) { findZone(ctx, d); return para('Looking for your domain on Cloudflare…'); }
+  if (z.busy) return para('Looking for your domain on Cloudflare…');
+  // Fallback: it isn't verified that an "Edit zone DNS" token may list zones. Only when the
+  // lookup says Cloudflare "doesn't show <domain> for this token", offer the manual field.
+  const manual = /doesn.t show/i.test(z.error || '')
+    ? h('details', { class: 'sk-mini' }, h('summary', null, 'Enter the Zone ID yourself'),
+      para(`In Cloudflare, click ${d.name}. On its Overview page, the right-hand column shows Zone ID — click Copy and paste it here. (It isn't a secret.)`),
+      textField({
+        label: 'Zone ID', value: '', placeholder: '32 letters and numbers',
+        onchange: async (v) => {
+          const id = String(v || '').trim().toLowerCase();
+          if (!/^[a-f0-9]{32}$/.test(id)) { ui.zone.set(d.name, { ...z, manualErr: 'A Zone ID is 32 letters and numbers. Use the Copy button next to it.' }); ctx.rerender(); return; }
+          await ctx.patch({ domain: { zoneId: id } });
+          ui.zone.delete(d.name);
+          ctx.rerender();
+        },
+      }),
+      z.manualErr ? callout('warning', z.manualErr) : '')
+    : '';
+  return h('div', null, problem({ message: z.error }), button('Look again', () => findZone(ctx, d), { kind: 'secondary' }), manual);
+}
+
 function part2(ctx, view, d, n) {
   const saved = !!(view.secrets && view.secrets.CLOUDFLARE_DNS_API_TOKEN);
   return part('Part 2 — let Claude add web addresses for you', saved && !!d.zoneId,
     h('p', null, `So Claude can put projects at addresses like project.${d.name}, it needs a `,
-      term('token', 'A long password for one tool. This one can only edit the address book of this one domain — nothing else, and no payments.'), '.'),
-    n.list([
-      h('span', null, 'Open ', externalLink('Cloudflare → API Tokens', 'https://dash.cloudflare.com/profile/api-tokens'), ' and click ', h('b', null, 'Create Token'), '.'),
-      'Next to **Edit zone DNS**, click **Use template**.',
-      `Under **Zone Resources**, keep "Include → Specific zone" and pick **${d.name}**. (Not in the list? Your domain isn't active on Cloudflare yet — come back later.)`,
-      'Click **Continue to summary** → **Create Token** → **Copy**, and paste it below. It is saved privately on this Mac and never shown again.',
+      term('token'), '. This one can only edit the address book of this one domain — nothing else, and no payments.'),
+    saved ? '' : n.list([
+      h('span', null, 'Open ', externalLink('Cloudflare’s token page', 'https://dash.cloudflare.com/profile/api-tokens'), ' → ', h('b', null, 'Create Token'), ' → next to ', h('b', null, 'Edit zone DNS'), ', click ', h('b', null, 'Use template'), '.'),
+      `Under **Zone Resources**, in the last box, choose **${d.name}**.`,
+      'Click **Continue to summary** → **Create Token** → **Copy**, and paste it below.',
     ]),
     secretField({
       name: 'CLOUDFLARE_DNS_API_TOKEN', label: 'Cloudflare DNS token', present: saved,
       hint: 'Paste with ⌘V.',
-      onsaved: async () => { await ctx.refresh(); ctx.rerender(); },
+      onsaved: async () => { ui.zone.delete(d.name); await ctx.refresh(); ctx.rerender(); },
     }),
-    n.list([`In Cloudflare, click **${d.name}**. On its **Overview** page, the right-hand column shows **Zone ID** — click **Copy** and paste it below. (This one isn't a secret.)`]),
-    textField({
-      label: 'Zone ID', value: d.zoneId || '', placeholder: '32 letters and numbers',
-      onchange: async (v) => {
-        const id = String(v || '').trim();
-        if (id && !/^[a-f0-9]{32}$/i.test(id)) { ui.zoneErr = 'A Zone ID is 32 letters and numbers. Copy it again with the Copy button next to it.'; ctx.rerender(); return; }
-        ui.zoneErr = '';
-        await ctx.patch({ domain: { zoneId: id } });
-        ctx.rerender();
-      },
-    }),
-    ui.zoneErr ? callout('warning', ui.zoneErr) : '');
+    saved ? zoneBlock(ctx, d) : '');
 }
 
 function protectField(ctx, d) {
@@ -215,9 +256,12 @@ function renderKeep(ctx, d) {
     callout('success', h('b', null, `Nothing to change. Your website and email on ${name} stay exactly as they are.`)),
     h('p', null, 'New projects get free addresses like ', h('i', null, 'myapp.yourname.workers.dev'),
       ', which you can link to from your website. If a project ever needs an address like ', h('i', null, `shop.${name}`),
-      `, Claude will give you one exact setting to add at ${d.registrar && d.registrar !== 'Other' ? d.registrar : 'the company you bought it from'}, step by step.`),
+      ', Claude will tell you the one exact setting to add, step by step, at ',
+      d.registrar && !['Other', 'Cloudflare'].includes(d.registrar)
+        ? `the company that holds your domain's name (${d.registrar}). If that name doesn't ring a bell, that's fine — Claude will help you find where to sign in.`
+        : 'the company that holds your domain\'s name.'),
     protectField(ctx, d),
-    para('This choice is saved in Claude\'s memory, so Claude leaves your domain alone. Press Continue.'),
+    para('ShipKit saves this choice for Claude, so Claude leaves your domain alone. That\'s all for this step.'),
     button('I\'d rather move it to Cloudflare after all', () => ctx.goto('plans'), { kind: 'link' }),
   ];
 }
@@ -262,7 +306,7 @@ function renderEmpty(ctx, view, d, n) {
   const active = nsActive(view, d);
   const out = [
     h('p', null, `Your domain stays registered where it is. Only its `,
-      term('DNS', 'The internet\'s address book: it says where your domain\'s website and email live.'),
+      term('DNS'),
       ' moves to Cloudflare, so Claude can give projects addresses like ', h('i', null, `project.${d.name}`), '.'),
   ];
   if (active) {
@@ -274,9 +318,12 @@ function renderEmpty(ctx, view, d, n) {
     ? h('details', { class: 'sk-mini' }, h('summary', null, 'Cloudflare listed records that point to GoDaddy?'),
       para('GoDaddy adds two placeholder records to unused domains (one for the domain itself and one for www) that only show its "parked domain" page. You can delete both in Cloudflare\'s list.'))
     : '';
+  const regName = d.registrar && !['Other', 'Cloudflare'].includes(d.registrar) ? d.registrar : 'the company that holds your domain\'s name';
   out.push(part('Part 1 — move the address book to Cloudflare (do this now)', false,
+    h('h4', { class: 'sk-subhead' }, 'In Cloudflare'),
     n.list(addToCloudflareSteps(d)),
     godaddyTip,
+    h('h4', { class: 'sk-subhead' }, `At ${regName}`),
     registrarPart(ctx, d),
     d.registrar ? n.list(switchSteps(d)) : '',
     d.registrar ? nsCheckBlock(ctx, d) : ''));
@@ -442,6 +489,19 @@ export default {
   waitingFor(view) {
     const d = st(view).domain || {};
     return ['elsewhere-empty', 'move'].includes(pathOf(d)) && d.name ? `Cloudflare to take over ${d.name}` : null;
+  },
+  // Ready once the person has done everything this path asks of them; the shell then runs
+  // the real domain check. keep: the name is saved (nothing else to do). Others: the DNS
+  // token is saved and the Zone ID was found with it (plus the purchase / test email).
+  ready(view) {
+    const d = st(view).domain || {};
+    const path = pathOf(d);
+    if (!d.name || !DOMAIN_RE.test(d.name)) return false;
+    if (path === 'keep') return true;
+    const token = !!(view.secrets && view.secrets.CLOUDFLARE_DNS_API_TOKEN);
+    if (path === 'buy' && !d.purchased) return false;
+    if (path === 'move' && !d.emailTested) return false;
+    return token && !!d.zoneId;
   },
   canContinue(view) {
     const d = st(view).domain || {};

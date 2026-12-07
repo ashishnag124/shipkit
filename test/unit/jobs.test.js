@@ -127,7 +127,7 @@ test('a missing tool fails in plain words (real spawn, argument array)', async (
 });
 
 test('unknown job key gives state none', () => {
-  assert.deepEqual(createJobs().view('nope'), { key: 'nope', state: 'none', code: null, url: null, tail: '', seconds: 0, progress: null });
+  assert.deepEqual(createJobs().view('nope'), { key: 'nope', state: 'none', code: null, url: null, tail: '', seconds: 0, progress: null, reason: null, waitingOn: null });
 });
 
 test('which() looks up PATH in JS', () => {
@@ -157,4 +157,99 @@ test('hasRunningJobs covers process and task jobs', async () => {
   release();
   await tick();
   assert.equal(jobs.hasRunningJobs(), false);
+});
+
+// ---------- JobView.reason and task jobs (R3-2, R3-12) ----------
+const { failureReason } = await import('../../src/main/core/jobs.js');
+
+test('reason is null while running and after success', async () => {
+  const jobs = createJobs();
+  const c = startFake(jobs, 'r', { retry: 'Connect GitHub', login: true });
+  assert.equal(jobs.view('r').reason, null);
+  await c.exit(0);
+  await tick();
+  assert.equal(jobs.view('r').reason, null);
+});
+
+test('reason explains cancel, timeout, missing tool, network, denied and the rest, never raw CLI text', async () => {
+  const opts = { retry: 'Connect GitHub', tool: 'The GitHub tool', login: true };
+  const jobs = createJobs();
+  startFake(jobs, 'c', opts);
+  jobs.cancel('c');
+  await tick();
+  assert.match(jobs.view('c').reason, /^You stopped this\. Click Connect GitHub to start again\.$/);
+
+  startFake(jobs, 't', { ...opts, timeoutMs: 1 });
+  await tick(20);
+  assert.equal(jobs.view('t').reason, "The browser page wasn't finished in time. Click Connect GitHub again and finish on the page that opens.");
+
+  jobs.start('n', { cmd: 'shipkit-no-such-tool', env: { PATH: '/nonexistent' }, ...opts });
+  await tick(100);
+  assert.equal(jobs.view('n').reason, "The GitHub tool isn't installed yet. Go back to Set up your Mac.");
+
+  const net = startFake(jobs, 'w', opts);
+  await net.say('error connecting to api.github.com: dial tcp: lookup api.github.com: getaddrinfo ENOTFOUND\n');
+  await net.exit(1);
+  assert.match(jobs.view('w').reason, /couldn't reach the internet.*click Connect GitHub again/);
+  assert.doesNotMatch(jobs.view('w').reason, /ENOTFOUND|getaddrinfo/);
+
+  const denied = startFake(jobs, 'd', opts);
+  await denied.say('error: access_denied: The user has denied your application access.\n');
+  await denied.exit(1);
+  assert.match(jobs.view('d').reason, /closed or not allowed.*Click Connect GitHub again/);
+
+  const other = startFake(jobs, 'o', opts);
+  await other.say('panic: something odd at 0x1234\n');
+  await other.exit(3);
+  assert.equal(jobs.view('o').reason, "It didn't finish. Click Connect GitHub again; if it keeps happening, use Copy diagnostics in Help and send it to whoever helps you.");
+  assert.match(jobs.view('o').tail, /panic/); // tail stays as is for helpers
+});
+
+test('a job spec can map its own failure lines to a reason', () => {
+  const job = { lines: ['tools fail Homebrew first'], cancelled: false };
+  assert.equal(failureReason(job, { retry: 'Install all', reason: (t) => (/Homebrew first/.test(t) ? 'Install Homebrew first.' : null) }), 'Install Homebrew first.');
+  assert.match(failureReason({ lines: ['x'] }, {}), /Click the button again/);
+});
+
+test('task jobs: exec runs processes into the job, waiting sets waitingOn, cancel stops sleep and process', async () => {
+  const jobs = createJobs();
+  const child = fakeChild();
+  let progressSeen = null;
+  jobs.startTask('chain', async (task) => {
+    task.waiting('Apple’s pop-up');
+    await task.sleep(10);
+    task.waiting(null);
+    const r = await task.exec({ cmd: 'x', spawn: () => child }, { onProgress: (p) => { progressSeen = p; } });
+    if (task.cancelled()) return null;
+    return r;
+  }, { retry: 'Install everything' });
+  await tick(1);
+  assert.equal(jobs.view('chain').waitingOn, 'Apple’s pop-up');
+  await tick(30);
+  assert.equal(jobs.view('chain').waitingOn, null);
+  await child.say('progress 1 3 git\nhello\n');
+  assert.deepEqual(progressSeen, { done: 1, total: 3, label: 'git' });
+  assert.equal(jobs.view('chain').progress, null); // the chain sets its own progress
+  assert.match(jobs.view('chain').tail, /hello/);
+  jobs.cancel('chain');
+  await tick(20);
+  const v = jobs.view('chain');
+  assert.equal(v.state, 'failed');
+  assert.equal(v.reason, 'You stopped this. Click Install everything to start again.');
+  assert.equal(v.waitingOn, null);
+
+  // Cancel during a sleep ends the wait at once.
+  const started = Date.now();
+  jobs.startTask('sleepy', async (task) => { await task.sleep(60_000); });
+  jobs.cancel('sleepy');
+  await tick(10);
+  assert.equal(jobs.view('sleepy').state, 'failed');
+  assert.ok(Date.now() - started < 1000);
+});
+
+test('a task error with a reason shows that reason', async () => {
+  const jobs = createJobs();
+  jobs.startTask('e', async () => { throw Object.assign(new Error('x'), { reason: 'Do this instead.' }); });
+  await tick();
+  assert.equal(jobs.view('e').reason, 'Do this instead.');
 });
