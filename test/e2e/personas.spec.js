@@ -2,8 +2,6 @@
 import { test, expect } from './fixtures.js';
 import { open, welcome, answerPlans, next, connect, stepTitles, continueBtn, radio, expectPassed, expectStep, navItem } from './helpers.js';
 
-const NEXT_PHRASE = 'Setup’s done — put a test page online for me.';
-
 test('Linda: walk me through everything, simple form, no iPhone, live domain left alone → finish', async ({ page, server }) => {
   await open(page, server);
   await welcome(page, { name: 'Linda', level: 'Walk me through everything' });
@@ -57,7 +55,7 @@ test('Linda: walk me through everything, simple form, no iPhone, live domain lef
   await expect(results.locator('ul.untouched')).toHaveText('lindaspottery.com — left exactly as it is ✓');
   await expect(page.getByText('Everything you chose is connected and saved in Claude’s memory.')).toBeVisible();
   await expect(results).not.toContainText('Not working yet');
-  await expect(page.getByText(NEXT_PHRASE)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Put a test page online' })).toBeVisible();
 
   await expect(page.getByRole('button', { name: 'Fix this' })).toHaveCount(0);
   await expect(page.getByText('Get the Claude app first')).toHaveCount(0); // the happy Mac has it
@@ -197,7 +195,7 @@ test('Raj: keep it short, iPhone with Expo for someone else’s business, empty 
   for (const name of ['Tools on your Mac', 'GitHub', 'Cloudflare', 'Your domain', 'App Store Connect key', 'Expo', 'Xcode']) await expect(connected).toContainText(name);
   await expect(page.locator('#finish-results')).not.toContainText('Not working yet');
   await expect(page.locator('#finish-results ul.untouched')).toHaveCount(0);
-  await expect(page.getByText(NEXT_PHRASE)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Put a test page online' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close ShipKit' })).toBeVisible();
   await expect(continueBtn(page)).toHaveCount(0);
 });

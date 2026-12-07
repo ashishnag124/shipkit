@@ -124,18 +124,18 @@ test.describe('fail-logins', () => {
     expect(v.state.status.github).toBe('pending');
     expect(v.state.status.cloudflare).toBe('pending');
 
-    // Reopening lands on the first unfinished step; deferring is not "waiting for GitHub".
+    // Reopening after a save runs the checkup on Save & finish (test/e2e/health.spec.js): both
+    // are still not working, nothing changed, and they stay "finish later", not ✓.
     await page.reload();
     await expect(page.locator('body.ready')).toHaveCount(1);
-    await expectStep(page, 'GitHub');
-    const banner = page.locator('#banner .welcome-back');
-    await expect(banner).toContainText('Welcome back, Linda');
-    await expect(banner).toContainText('last time you chose to finish “GitHub” later');
-    await expect(banner).not.toContainText('waiting for');
+    await expectStep(page, 'Save & finish');
+    await expect(page.locator('#finish-results')).toContainText('Nothing has changed since last time.', { timeout: 15_000 });
+    await expect(page.locator('#finish-results ul.stopped')).toHaveCount(0);
+    const after = await server.call('view.get');
+    expect(after.state.status.github).toBe('pending');
+    expect(after.state.status.cloudflare).toBe('pending');
 
     // "Fix this" jumps to the right step.
-    await navItem(page, 'Save & finish').click();
-    await expectStep(page, 'Save & finish');
     await page.locator('#finish-results ul.notyet li', { hasText: 'Cloudflare' }).getByRole('button', { name: 'Fix this' }).click();
     await expectStep(page, 'Cloudflare');
     await navItem(page, 'Save & finish').click();

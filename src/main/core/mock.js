@@ -7,21 +7,41 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import {
-  CFG, HOME, ensureCfg, readState, patchState, recordVerified, secretPresence, services, dnsOnCloudflare, readSnapshot, validDomain,
+  CFG, HOME, ensureCfg, readState, patchState, recordVerified, secretPresence, services, dnsOnCloudflare, readSnapshot, validDomain, writeMemoryFiles,
 } from '../../../resources/scripts/lib.mjs';
 import { PlainError } from './errors.js';
 
-export const SCENARIOS = ['happy', 'fail-logins', 'fresh-mac', 'waiting-apple'];
+export const SCENARIOS = ['happy', 'fail-logins', 'fresh-mac', 'waiting-apple', 'returning', 'returning-offline'];
 
 const ALL_TOOLS = ['clt', 'homebrew', 'git', 'gh', 'node', 'python3', 'uv', 'jq', 'wrangler', 'watchman', 'pod', 'eas', 'railway', 'xcode', 'claude'];
 // brew/npm names in `mac_setup.sh tools` -> status ids
 const TOOL_ID = { python: 'python3', cocoapods: 'pod', 'eas-cli': 'eas' };
 
+// returning / returning-offline: setup was finished two weeks ago with everything connected
+// (Railway on its trial); since then the GitHub login has expired. returning-offline: and
+// there is no internet now.
+function seedReturning() {
+  const ago = new Date(Date.now() - 14 * 86400e3).toISOString();
+  const ok = { ok: true, at: ago };
+  patchState({
+    name: 'Linda', level: 'new', plans: { data: 'railway', ios: 'no' }, domain: { situation: 'none' }, projectsDir: '~/Projects',
+    github: { username: 'octo-test', connected: true }, cloudflare: { email: 'you@example.com', connected: true },
+    railway: { email: 'you@example.com', connected: true, plan: 'Trial', trialStarted: ago.slice(0, 10) },
+    status: Object.fromEntries(['welcome', 'plans', 'mac', 'github', 'cloudflare', 'railway', 'finish', 'memory'].map((id) => [id, 'done'])),
+    verified: { prereqs: ok, github: ok, cloudflare: ok, railway: ok },
+    lastCheckedAt: ago,
+  });
+  writeMemoryFiles(readState());
+}
+
 function startWorld(scenario) {
+  const returning = scenario.startsWith('returning');
+  if (returning) seedReturning();
   return {
     scenario,
     installed: new Set(scenario === 'fresh-mac' ? [] : [...ALL_TOOLS, 'shellenv']),
-    loggedIn: new Set(),
+    loggedIn: new Set(returning ? ['cloudflare', 'railway'] : []),
+    offline: scenario === 'returning-offline',
     git: { name: '', email: '' },
     opened: [],
     dnsCompares: 0,
@@ -322,6 +342,19 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
     content: '-----BEGIN PRIVATE KEY-----\nTU9DSy1LRVktTk9ULVJFQUwtTU9DSy1LRVktTk9ULVJFQUw=\n-----END PRIVATE KEY-----\n',
   });
 
+  // testPage.start: never runs wrangler. fail-logins = an account with no workers.dev subdomain
+  // yet (wrangler's own wording, from its source).
+  const deploySpec = () => ({
+    cmd: 'wrangler',
+    args: ['deploy'],
+    spawn: () => fakeProcess(fails()
+      ? [{ out: '▲ [WARNING] You need to register a workers.dev subdomain before publishing to workers.dev' },
+        { out: '✘ [ERROR] You can either deploy your worker to one or more routes by specifying them in your wrangler.jsonc file, or register a workers.dev subdomain here:' },
+        { out: 'https://dash.cloudflare.com/mock-account/workers/onboarding' }, { exit: 1 }]
+      : [{ out: 'Uploaded shipkit-test-page (1.20 sec)' }, { out: 'Deployed shipkit-test-page triggers (0.40 sec)' },
+        { out: '  https://shipkit-test-page.example-name.workers.dev' }, { exit: 0 }], delayMs),
+  });
+
   return {
     get scenario() { return world.scenario; },
     setScenario(name) {
@@ -342,9 +375,11 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
       dnsCompare,
       zoneId,
       pickKey,
+      deploySpec,
       macVersion: async () => '26.1 (mock)',
       openExternal: async (url) => { world.opened.push(url); },
       openPath: async (p) => { world.opened.push(p); },
+      online: async () => !world.offline,
     },
   };
 }

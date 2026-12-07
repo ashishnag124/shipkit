@@ -596,12 +596,16 @@ async function start() {
     return;
   }
   afterViewChange();
-  const target = resumeTarget();
+  // Saved at least once before ("Check everything and save" finished): open on Save & finish
+  // and check everything again by itself, once per app open. Mid-setup: resume as usual.
+  const checkup = (state().status || {}).memory === 'done';
+  const target = checkup ? finish : resumeTarget();
   currentId = target.id;
-  banner = welcomeBack(target);
+  banner = checkup ? null : welcomeBack(target);
   renderBanner();
   renderStep('top');
   document.body.classList.add('ready');
+  if (checkup) finish.checkup(ctx);
 
   // Keep the step list, time and connection status fresh. Step bodies are not re-rendered
   // here (that would disturb typing); steps that show live data poll for themselves.
