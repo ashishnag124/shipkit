@@ -111,6 +111,7 @@ export default {
             causes: 'the GitHub page was closed before you clicked Authorize, the code ran out (it lasts 15 minutes), or the internet dropped', // VERIFY 15 minutes
           },
           bigCode: true,
+          small: isOn, // already connected: signing in again is a quiet option, not the main button
           onDone: async () => { ident = null; await ctx.refresh(); ctx.rerender(); },
         }),
         isOn ? '' : helperBlock(

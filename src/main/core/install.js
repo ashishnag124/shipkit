@@ -3,7 +3,7 @@
 import { readdirSync, copyFileSync, chmodSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BIN } from '../../../resources/scripts/lib.mjs';
+import { BIN, HOME } from '../../../resources/scripts/lib.mjs';
 
 const DEFAULT_FROM = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'resources', 'scripts');
 
@@ -25,4 +25,19 @@ export function installScripts({ from = DEFAULT_FROM, to = BIN } = {}) {
     installed.push(e.name);
   }
   return installed;
+}
+
+// The thin Claude skill (resources/claude/SKILL.md) → ~/.claude/skills/shipkit/SKILL.md.
+// Written with the memory files by "Check everything and save"; replaces an older copy.
+export function installSkill({ from, to = join(HOME, '.claude', 'skills', 'shipkit', 'SKILL.md') }) {
+  mkdirSync(dirname(to), { recursive: true });
+  const tmp = join(dirname(to), `.SKILL.md.${process.pid}.tmp`);
+  try {
+    copyFileSync(from, tmp);
+    renameSync(tmp, to);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+  return to;
 }

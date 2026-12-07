@@ -88,6 +88,7 @@ export default {
           start: (opts) => ctx.call('login.start', { service: 'cloudflare', ...(opts || {}) }),
           labels: { start: 'Connect Cloudflare', running: 'Waiting for you to click Allow in your browser…', done: '', failed: 'Cloudflare didn\'t connect', site: 'Cloudflare', retry: 'Connect Cloudflare', causes },
           bigCode: false,
+          small: isOn, // already connected: signing in again is a quiet option, not the main button
           onDone: refreshAfter,
           onUpdate: (job) => {
             if (job.state !== 'failed' || isOn) return;

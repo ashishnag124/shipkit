@@ -47,11 +47,10 @@ export function terminalLine(command, after) {
   return h('div', { class: 'sk-terminal' }, code(command), after ? para(after) : '');
 }
 
-// A caution that is not an error: amber, not red.
+// A caution that is not an error: calm, with its words in bold where they matter (amber is
+// kept for "not working yet", red for real danger).
 export function caution(...children) {
-  const el = callout('info', ...children);
-  el.classList.add('sk-caution');
-  return el;
+  return callout('info', ...children);
 }
 
 // "Do you already have a … account?" — saved in state as <svc>.hasAccount (true/false).

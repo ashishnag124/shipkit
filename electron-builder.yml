@@ -11,6 +11,9 @@ extraResources:
   # Unpacked copy that gets installed to ~/.config/ai-builder/bin for Claude to run.
   - from: resources/scripts
     to: scripts
+  # The thin Claude skill, copied to ~/.claude/skills/shipkit/ when the person saves.
+  - from: resources/claude
+    to: claude
 mac:
   category: public.app-category.developer-tools
   target:

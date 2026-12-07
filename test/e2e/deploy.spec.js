@@ -22,6 +22,10 @@ test('happy: the button puts the page online, shows the link, and it survives a 
   const body = page.locator('#step-body');
   await expect(body).toContainText('It’s free, and anyone with the link can see it');
   await expect(body.getByText('✓ Your test page is online')).toHaveCount(0);
+  // One main button at a time: the test page offer, with Close ShipKit quiet beside it.
+  await expect(body.locator('.sk-btn-primary')).toHaveCount(1);
+  await expect(body.getByRole('button', { name: 'Put a test page online' })).toHaveClass(/sk-btn-primary/);
+  await expect(body.getByRole('button', { name: 'Close ShipKit' })).toHaveClass(/sk-btn-secondary/);
   await page.getByRole('button', { name: 'Put a test page online' }).click();
 
   await expect(body.getByText('✓ Your test page is online')).toBeVisible({ timeout: 15_000 });
@@ -33,6 +37,9 @@ test('happy: the button puts the page online, shows the link, and it survives a 
   await expect(page.getByText(NEXT_PHRASE)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Put a test page online' })).toHaveCount(0);
   for (const word of [/\bdeploy/i, /\bWorker\b/, /\bCLI\b/, /\brepo\b/i]) await expect(body).not.toContainText(word);
+  // Once it's online, Close ShipKit is the one main button.
+  await expect(body.locator('.sk-btn-primary')).toHaveCount(1);
+  await expect(body.getByRole('button', { name: 'Close ShipKit' })).toHaveClass(/sk-btn-primary/);
 
   // The link opens through the allowlist (the exact saved page only).
   await body.getByRole('button', { name: new RegExp(URL_TEXT) }).click();
@@ -56,8 +63,13 @@ test('failure: amber "Not working yet" with Try again, no ✓, nothing saved', a
   await expect(box).toBeVisible({ timeout: 15_000 });
   await expect(box).toContainText('a free web address for your account');
   await expect(box).not.toContainText(/\bat |Error|✘/); // no stack traces or raw output
-  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open Cloudflare' })).toBeVisible();
+  // Short numbered steps, with Open Cloudflare as the main button inside the box and Try again quiet.
+  await expect(box.locator('ol li')).toHaveCount(4);
+  await expect(box.locator('ol li').first()).toContainText('Open Cloudflare');
+  await expect(box.locator('ol li').last()).toContainText('Try again');
+  await expect(box.getByRole('button', { name: 'Open Cloudflare' })).toHaveClass(/sk-btn-primary/);
+  await expect(box.getByRole('button', { name: 'Try again' })).toHaveClass(/sk-btn-secondary/);
+  await expect(page.locator('#step-body .sk-btn-primary')).toHaveCount(1);
   await expect(page.getByText('✓ Your test page is online')).toHaveCount(0);
   // The paste-a-phrase route stays as the fallback.
   await expect(page.getByText(NEXT_PHRASE)).toBeVisible();

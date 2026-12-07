@@ -25,6 +25,7 @@ Tester: ______  Date: ______  ShipKit version: ______  macOS: ______  Mac: Apple
 
 - [ ] In Safari, open the release page and download the DMG for this Mac. The two file names (`ShipKit-Apple-Silicon.dmg`, `ShipKit-Intel.dmg`) make it obvious which one to pick.
 - [ ] Open the DMG, drag ShipKit to **Applications**, eject the DMG.
+- [ ] The DMG window, the DMG's volume icon, ShipKit in Applications and its Dock icon all show the ShipKit paper-boat icon (not Electron's default).
 - [ ] The download is quarantined, so this is a real first-launch test: `xattr -p com.apple.quarantine /Applications/ShipKit.app` prints a value.
 - [ ] Double-click ShipKit in Applications. The **only** prompt is macOS's normal "ShipKit is an app downloaded from the Internet. Are you sure you want to open it?" with **Open**. No "Apple could not verify…", no trip to Privacy & Security.
 - [ ] In Terminal:
@@ -53,7 +54,7 @@ On a Mac with no Node installed, ShipKit runs its own signed binary as Node for 
 - [ ] The shim exists and works: `~/Library/Application\ Support/ShipKit/shim/node -e 'console.log("ok")'` prints `ok`.
 - [ ] From the Finder-launched app, run something that calls `check_setup.sh` (e.g. **Continue** on a step, or Save & finish → "Check everything"). It shows real ✅/❌/⚪ results, not an error. Afterwards `~/.config/ai-builder/state.json` has a `verified` section (proves `state.mjs` ran through the shim).
 - [ ] The scripts were installed for Claude: `ls -l ~/.config/ai-builder/bin` shows the scripts, folder mode `drwx------`.
-- [ ] **Help → Copy diagnostics** works and the pasted text contains no tokens.
+- [ ] **Copy diagnostics** (in a failure box, and at the bottom of Save & finish) works and the pasted text contains no tokens. (There is no Help menu item for it.)
 
 ## 3. Set up your Mac
 
@@ -94,9 +95,24 @@ Use real accounts made for testing, not family accounts. Each **(assumption)** i
 - [ ] `~/.claude/CLAUDE.md` has the build-stack block between the markers, other content untouched, a `.bak` next to it, no secret values (`grep -E 'ghp_|github_pat_|sk-ant-|BEGIN' ~/.claude/CLAUDE.md` prints nothing).
 - [ ] `~/.config/ai-builder/secrets.env` is mode 600.
 
+### Test page (real deploy: never run outside mock mode before 0.1.0)
+
+- [ ] With Mac tools, GitHub and Cloudflare connected, **Put a test page online** appears on Save & finish. Click it.
+- [ ] **On a Cloudflare account that already has a workers.dev subdomain:** the page goes online; ShipKit shows a `https://shipkit-test-page.<name>.workers.dev` link; the link opens in the browser and shows "It works!", also on a phone. Note how long the new address took to start working.
+- [ ] **On a brand-new Cloudflare account (no workers.dev subdomain yet):** note exactly what ShipKit shows. Does wrangler fail quickly (not hang)? Do ShipKit's click path ("Workers & Pages (may be under Compute) → subdomain") and the **Open Cloudflare** link match the current dashboard? After picking a subdomain there, does **Try again** work? Write down the real wording and screens.
+- [ ] `~/Projects/shipkit-test-page/` (or the chosen projects folder) has `public/index.html` and `wrangler.jsonc`; nothing else was written outside it (`ls -la ~/Projects/shipkit-test-page`; check whether `npx wrangler` left anything in the home folder).
+- [ ] Take it down with `npx wrangler delete --name shipkit-test-page` (docs/UNINSTALL.md §5) and note whether it asks to confirm. Also try the dashboard path in UNINSTALL.md and correct it if it differs.
+
 ## 6. Quit and resume
 
 - [ ] Quit in the middle of a step, reopen: lands on the first unfinished step with the "Welcome back" banner; window size remembered.
+
+### Health check on reopen (after a saved setup)
+
+- [ ] After "Check everything and save" finished once, quit ShipKit (Command-Q, a real app restart, not a reload) and open it again: it opens on Save & finish, says "Welcome back — checking that everything still works…", runs the checks by itself once, and shows the result ("Everything still works." when nothing changed) with a "Last checked" line.
+- [ ] Break one login on purpose (`gh auth logout`), reopen: "GitHub stopped working since last time" at the top with **Fix this**; follow it, reconnect, and note whether the finish screen updates (review round 6, R6-1, is a known issue here).
+- [ ] Turn Wi-Fi off, reopen: the offline box says nothing was changed; `~/.claude/CLAUDE.md` and `state.json` `verified` are unchanged. Wi-Fi back on.
+- [ ] A real expired login (not `logout`), if one happens during testing: note what the checkup shows.
 
 ## 7. Auto-update from vN to vN+1
 

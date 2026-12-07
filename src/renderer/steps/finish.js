@@ -76,9 +76,12 @@ async function runFinish(ctx) {
   }
   run = null;
   ctx.rerender();
+  // Bring the one main button into view (Fix this, Put a test page online, or Close ShipKit),
+  // with the results just above it.
   setTimeout(() => {
-    const el = document.getElementById('finish-results');
-    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const main = document.querySelector('#step-body .sk-btn-primary');
+    const el = main || document.getElementById('finish-results');
+    if (el) el.scrollIntoView({ block: main ? 'center' : 'nearest', behavior: 'smooth' });
   }, 30);
 }
 
@@ -124,30 +127,25 @@ function results(ctx) {
   };
   const nowWorking = (Array.isArray(result.nowWorking) ? result.nowWorking : []).map(norm);
   const days = trialDaysLeft(st(ctx.view));
-  return h('div', { id: 'finish-results' },
-    result.previousCheckedAt ? h('div', { class: 'finish-changes' },
+  const returning = !!result.previousCheckedAt;
+  const okItem = (text) => h('li', null, h('span', { class: 'sk-done-mark' }, '✓'), ' ', text);
+  const connectedList = connected.length
+    ? h('ul', { class: 'result-list connected' }, connected.map((c) => okItem(c.name)))
+    : para('Nothing has passed its check yet.');
+  // One green box when all is well (its title says so, the list is inside it); otherwise a
+  // plain "Connected" list after what needs fixing.
+  const goodTitle = notYet.length ? null
+    : returning ? (nowWorking.length ? 'Everything works now.' : 'Everything still works.')
+      : !waiting.length ? 'Everything you chose is connected and saved in Claude’s memory.' : null;
+  // Order: what needs you first (Fix this), then waits, then what works.
+  return h('div', { id: 'finish-results', class: 'stack' },
+    returning ? h('div', { class: 'finish-changes stack' },
       para({ class: 'sk-hint' }, `Last checked: ${ago(result.previousCheckedAt)}.`),
-      nowWorking.length ? h('ul', { class: 'result-list connected' }, nowWorking.map((c) => h('li', null, h('span', null, `✓ ${c.id === 'apple' ? 'Apple' : c.name} is ready now`)))) : null,
+      nowWorking.length ? h('ul', { class: 'result-list connected' }, nowWorking.map((c) => okItem(`${c.id === 'apple' ? 'Apple' : c.name} is ready now`))) : null,
       stopped.length ? h('ul', { class: 'result-list notyet stopped' }, stopped.map((c) => item(c, `${c.name} stopped working since last time`)))
-        : !notYet.length ? callout('success', nowWorking.length ? 'Everything works now.' : 'Everything still works.')
-          : nowWorking.length ? null : para('Nothing has changed since last time.'),
+        : notYet.length && !nowWorking.length ? para('Nothing has changed since last time.') : null,
       days === null ? null : para(days > 0 ? `Your Railway trial has ${days} day${days === 1 ? '' : 's'} left.` : 'Your Railway trial’s 30 days are up — open the Railway step to pick Free or Hobby.'))
       : null,
-    h('h3', null, 'Connected'),
-    connected.length
-      ? h('ul', { class: 'result-list connected' }, connected.map((c) => h('li', null, h('span', null, '✓ ', c.name))))
-      : para('Nothing has passed its check yet.'),
-    untouched ? h('div', null,
-      h('h3', null, 'Your domain'),
-      h('ul', { class: 'result-list untouched' }, h('li', null, h('span', null, `${untouched} — left exactly as it is ✓`))),
-      para({ class: 'sk-hint' }, 'ShipKit didn’t change anything about it. Your website and email carry on as before.')) : null,
-    waiting.length ? h('div', null,
-      h('h3', null, 'Waiting on someone else'),
-      h('ul', { class: 'result-list waiting' }, waiting.map((c) => h('li', null,
-        h('span', null, h('b', null, (c.id === 'apple' && (st(ctx.view).apple || {}).owner === 'other' ? 'Waiting for the owner to add you to Apple' : WAIT_NAME[c.id]) || `Waiting: ${c.name}`), ` — ${c.name}`),
-        ...reasons(c.id).map((r) => h('span', { class: 'result-reason' }, r.text)),
-        SERVICE_STEP[c.id] ? button('Open this step', () => ctx.goto(SERVICE_STEP[c.id]), { kind: 'link' }) : null))),
-      para({ class: 'sk-hint' }, 'This is normal and nothing is wrong — it doesn’t stop your setup from counting as finished. Open ShipKit again once it’s through — it checks everything again by itself.')) : null,
     notYet.length ? h('div', null,
       still.length ? h('h3', null, 'Not working yet') : null,
       still.length ? h('ul', { class: 'result-list notyet' }, still.map((c) => item(c, c.name))) : null,
@@ -157,7 +155,20 @@ function results(ctx) {
       h('p', { class: 'sk-hint finish-help' }, 'Need a hand? ', diagnosticsButton('Copy diagnostics', { kind: 'link' }),
         ' and paste it into a message to someone who helps you with computers. It contains no passwords or keys.'))
       : null,
-    !notYet.length && !waiting.length ? callout('success', 'Everything you chose is connected and saved in Claude’s memory.') : null,
+    waiting.length ? h('div', null,
+      h('h3', null, 'Waiting on someone else'),
+      h('ul', { class: 'result-list waiting' }, waiting.map((c) => h('li', null,
+        h('span', null, h('b', null, (c.id === 'apple' && (st(ctx.view).apple || {}).owner === 'other' ? 'Waiting for the owner to add you to Apple' : WAIT_NAME[c.id]) || `Waiting: ${c.name}`), ` — ${c.name}`),
+        ...reasons(c.id).map((r) => h('span', { class: 'result-reason' }, r.text)),
+        SERVICE_STEP[c.id] ? button('Open this step', () => ctx.goto(SERVICE_STEP[c.id]), { kind: 'link' }) : null))),
+      para({ class: 'sk-hint' }, 'This is normal and nothing is wrong — it doesn’t stop your setup from counting as finished. Open ShipKit again once it’s through — it checks everything again by itself.')) : null,
+    goodTitle
+      ? callout('success', goodTitle, returning && !waiting.length ? para('Everything you chose is connected and saved in Claude’s memory.') : null, connectedList)
+      : h('div', null, h('h3', null, 'Connected'), connectedList),
+    untouched ? h('div', null,
+      h('h3', null, 'Your domain'),
+      h('ul', { class: 'result-list untouched' }, h('li', null, h('span', null, `${untouched} — left exactly as it is ✓`))),
+      para({ class: 'sk-hint' }, 'ShipKit didn’t change anything about it. Your website and email carry on as before.')) : null,
     ctx.level === 'comfortable' && Array.isArray(result.files) && result.files.length
       ? details('Files ShipKit wrote', { open: false }, checkList(result.files.map((f) => ({ status: 'ok', text: f }))))
       : null);
@@ -170,28 +181,27 @@ let testJob = 'none'; // last seen state of the test-page job; a failure adds th
 function testPage(ctx) {
   const page = (st(ctx.view).cloudflare || {}).testPage;
   if (page && page.url) {
-    return h('div', null,
+    return h('div', { class: 'stack' },
       para({ class: 'sk-saved' }, '✓ Your test page is online'),
       h('div', { class: 'sk-row' }, externalLink(page.url.replace(/^https:\/\//, ''), page.url), copyButton(page.url, 'Copy link')),
       para('Open the link on your phone too — copy it and send it to yourself in a message. It works anywhere.'),
       para({ class: 'sk-hint' }, 'Anyone with the link can see this page; it has nothing personal on it. You can ask Claude to remove it any time.'));
   }
-  const job = ((ctx.view && ctx.view.jobs) || {})['test-page'];
-  const cloudflareUrl = job && job.state === 'failed' && /^https:\/\/dash\.cloudflare\.com\//.test(job.url || '') ? job.url : null;
-  return h('div', null,
+  return h('div', { class: 'stack' },
     para('ShipKit can put one small page on your Cloudflare account, so you see it working before you leave. It’s free, and anyone with the link can see it — it has nothing personal on it.'),
     jobPanel({
       key: 'test-page',
       start: (opts) => ctx.call('testPage.start', opts || {}),
       labels: { start: 'Put a test page online', running: 'Putting your test page online…', done: '', failed: 'Not working yet', retry: 'Try again', unchanged: 'Nothing personal was shared.' },
+      // When Cloudflare needs something set up first, opening it is the first thing to do.
+      failAction: (j) => (/^https:\/\/dash\.cloudflare\.com\//.test(j.url || '') ? externalLink('Open Cloudflare', j.url, { kind: 'primary' }) : null),
       onDone: async () => { await ctx.refresh(); ctx.rerender(); },
       onUpdate: (j) => {
         if (j.state === testJob) return;
         testJob = j.state;
         if (j.state === 'failed') ctx.refresh().then(() => ctx.rerender()).catch(() => {});
       },
-    }),
-    cloudflareUrl ? h('div', { class: 'sk-row' }, externalLink('Open Cloudflare', cloudflareUrl)) : null);
+    }));
 }
 
 // "What to do next": the test page only once the core services work.
@@ -210,7 +220,7 @@ function nextSteps(ctx) {
   const noApp = app && app.app === false;
   const online = !!((st(ctx.view).cloudflare || {}).testPage || {}).url;
   return h('div', null,
-    h('h3', null, 'Your test page'),
+    h('h3', null, 'Your test page (optional)'),
     testPage(ctx),
     h('h3', null, 'What to do next'),
     noApp ? callout('info', 'Get the Claude app first',
@@ -221,12 +231,13 @@ function nextSteps(ctx) {
         'Open Claude from your Applications folder and sign in.',
       ]),
       para(CLAUDE_PLAN)) : null,
+    // Carries on from the box's three steps, so the numbers don't start again at 1.
     steps([
       h('span', null, noApp ? 'Then open the ' : 'Open the ', h('b', null, 'Claude'), ' app and click ', h('b', null, 'Code'), '.'), // VERIFY wording vs current Claude app
       !online && testJob === 'failed' ? h('span', null, 'If your test page still isn’t online, type (or copy and paste) this and Claude will do it for you:',
         h('div', { class: 'next-step' }, h('q', null, NEXT_PHRASE), copyButton(NEXT_PHRASE, 'Copy'))) : null,
       'Describe what you want to build, in your own words. Claude already knows your accounts.',
-    ].filter(Boolean)));
+    ].filter(Boolean), { start: noApp ? 4 : 1 }));
 }
 
 export default {
@@ -245,8 +256,10 @@ export default {
     const permDone = (s.status || {}).permissions === 'done';
 
     // One main button at a time: "Check everything and save" until there is a result; then
-    // "Fix this" on the first thing that isn't working, or "Close ShipKit" if nothing is.
+    // "Fix this" on the first thing that isn't working, else "Put a test page online" (or
+    // "Open Cloudflare" if that failed), else "Close ShipKit".
     const fixFirst = result && sorted(ctx).notYet.some((c) => SERVICE_STEP[c.id] && SERVICE_STEP[c.id] !== 'finish');
+    const closeIsMain = !fixFirst && !!((s.cloudflare || {}).testPage || {}).url;
     const runArea = run
       ? h('div', { class: 'sk-job', role: 'status' },
         autoRun ? para(h('b', null, `Welcome back${s.name ? `, ${s.name}` : ''} — checking that everything still works…`)) : null,
@@ -262,7 +275,7 @@ export default {
         para(fixFirst
           ? 'It’s safe to close ShipKit now — what works is saved. Open it again any time to fix the rest.'
           : 'Your setup is saved. Claude reads it every time you start something new. Open ShipKit again any time to change something.'),
-        h('div', { class: 'sk-row' }, button('Close ShipKit', () => ctx.close(), { kind: fixFirst ? 'secondary' : 'primary' })))
+        h('div', { class: 'sk-row' }, button('Close ShipKit', () => ctx.close(), { kind: closeIsMain ? 'primary' : 'secondary' })))
       : null;
 
     const projects = isNew

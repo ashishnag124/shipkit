@@ -464,6 +464,8 @@ test.describe('fresh-mac (round 4)', () => {
     await expect(getApp).toContainText('drag Claude into your Applications folder');
     await expect(page.locator('#step-body')).not.toContainText('test deploy');
     await expect(page.locator('#step-body')).toContainText('Then open the Claude app and click Code.');
+    // The numbers carry on after the box's three steps instead of starting again at 1.
+    await expect(page.locator('#step-body ol', { hasText: 'Then open the Claude app' })).toHaveAttribute('start', '4');
   });
 });
 

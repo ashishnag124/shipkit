@@ -200,6 +200,40 @@ These builds are **not signed or notarized**. They open on the Mac that built th
 
 `CSC_IDENTITY_AUTO_DISCOVERY=false` stops electron-builder from picking up a certificate from your keychain by accident.
 
+## Local signed build (no CI)
+
+Done once on 2026-12-07 on the owner's Mac, and it worked. Use it to check signing and notarization without GitHub Actions; never upload its output by hand to a release (tag and let `release.yml` publish).
+
+1. The **Developer ID Application** identity is in the login keychain (`security find-identity -v -p codesigning` lists it).
+2. In one Terminal window, load the notarization key without printing it, and name the identity:
+
+   ```sh
+   set -a; . ~/.appstoreconnect/asc.env; set +a
+   export APPLE_API_KEY="$ASC_KEY_PATH" APPLE_API_KEY_ID="$ASC_KEY_ID" APPLE_API_ISSUER="$ASC_ISSUER_ID"
+   export CSC_NAME="Developer ID Application: <name> (<TEAMID>)"   # as listed by find-identity
+   npx electron-builder --mac --publish never -c.forceCodeSigning=true
+   ```
+
+   `APPLE_API_KEY` is the **path** to the `.p8` file (see "Verified" below). Close the window afterwards so the variables go away.
+3. Check both apps (Apple Silicon `dist/mac-arm64/ShipKit.app` and Intel `dist/mac/ShipKit.app`):
+
+   ```sh
+   spctl -a -vv dist/mac-arm64/ShipKit.app     # accepted, source=Notarized Developer ID
+   xcrun stapler validate dist/mac-arm64/ShipKit.app
+   ```
+
+Result on 2026-12-07: both apps were signed, notarized and stapled; `spctl` said "accepted, source=Notarized Developer ID" for both and `stapler validate` passed for both.
+
+Limits of that run:
+
+- **The DMG container is not signed or stapled**; only the app inside it is. Gatekeeper checks the app when it's opened, so this is expected to be fine (the app's own ticket is stapled), but the DMG itself shows as unsigned.
+- It was checked **only on the Mac that built it**, not after downloading on another Mac (quarantine, first-launch prompt): that is still MAC-TEST.md §1.
+- It used the everyday key from `~/.appstoreconnect/asc.env`, not the dedicated notarization key recommended in step 3, so it says nothing about which App Store Connect role is the minimum.
+
+## App icon
+
+`build/icon.svg` is the source. `node build/make-icon.mjs` renders it with Playwright's Chromium to `build/icon.png` (1024 px, transparent) and builds `build/icon.icns` with `sips` and `iconutil` (macOS only). Commit all three. electron-builder uses `build/icon.icns` for the app and the DMG without any config.
+
 ## Notes
 
 - **Why not one universal app:** two separate builds are about half the download each; electron-updater picks the right zip by architecture. See `docs/DECISIONS.md`.
@@ -234,5 +268,6 @@ Checked on 2026-12-06 against these sources (and the installed packages where no
 
 - **Which App Store Connect role notarization needs.** Apple doesn't say. Forum posts (https://developer.apple.com/forums/thread/133063) report Developer works; https://packages.electronjs.org/notarize says App Manager.
 - **`spctl` on GitHub's runner.** Whether `spctl -a -vv -t exec` on a hosted runner reports `source=Notarized Developer ID` is untested. If the verify step fails there while notarization logged success, check the printed spctl output before trusting or loosening the check.
-- The whole signed pipeline (certificate import, notarization, stapling, asset rename) has never run; first real run is v0.1.0.
+- **The CI pipeline** has never run: importing the certificate from `CSC_LINK`, writing the key from `APPLE_API_KEY_BASE64`, the verify step, upload to a draft release and the DMG asset rename. First real run is v0.1.0. (Signing from the keychain with the hardened runtime, which notarization requires, notarization with an API key file, and stapling of both apps did work in a local build on 2026-12-07; see "Local signed build (no CI)".)
+- A downloaded, quarantined copy opening on a different Mac with only the normal first-launch prompt (MAC-TEST.md §1).
 - Auto-update from one signed version to the next, and Squirrel.Mac's same-team requirement, are untested (MAC-TEST.md §7).

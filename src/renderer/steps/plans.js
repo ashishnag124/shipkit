@@ -247,7 +247,7 @@ function renderQuestion(ctx, s, q, answer) {
             whoisNote = null;
             await answer(q, { domain: { registrar: found, registrarFound: true } });
           } else {
-            whoisNote = { kind: 'pending', text: 'The public records didn’t say. Choose “Somewhere else” for now — the domain step shows steps that work anywhere. Your domain company’s emails or bills will also tell you.' };
+            whoisNote = { kind: 'info', text: 'The public records didn’t say. Choose “Somewhere else” for now — the domain step shows steps that work anywhere. Your domain company’s emails or bills will also tell you.' };
             ctx.rerender();
           }
         },

@@ -322,7 +322,7 @@ export function createApi(deps = {}) {
       args: none,
       // No internet: run nothing, so no step loses its ✓ and memory isn't rewritten.
       run: async () => ((await edges.online())
-        ? jobs.startTask('finish', (task) => runFinish({ runCheck }, task))
+        ? jobs.startTask('finish', (task) => runFinish({ runCheck, skillFrom: join(d.scriptsDir, '..', 'claude', 'SKILL.md') }, task))
         : { offline: true }),
     },
     'finish.result': { args: none, run: async () => jobs.get('finish')?.result ?? null },
