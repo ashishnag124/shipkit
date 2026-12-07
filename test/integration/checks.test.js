@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { macStatus, parseCheckOutput, parseMacStatus, runChecks, validateServices } from '../../src/main/core/checks.js';
-import { cleanup, makeHome, stub, testEnv, verified } from './helpers.js';
+import { bash, cleanup, makeHome, stub, testEnv, verified } from './helpers.js';
 
 let home;
 beforeEach(() => { home = makeHome(); });
@@ -65,6 +67,18 @@ test('macStatus parses mac_setup.sh status into the expected keys', async () => 
   // Real Homebrew and /Applications/Xcode.app on this Mac decide these two.
   assert.ok(['ok', 'missing'].includes(s.homebrew));
   assert.ok(['ok', 'missing', 'not-selected'].includes(s.xcode));
+});
+
+test('mac_setup.sh status: shellenv is ready only with Homebrew installed and the profile lines written', async () => {
+  const zprofile = join(home, '.zprofile');
+  let s = await macStatus({ env: testEnv(home) });
+  assert.equal(s.shellenv, 'missing');
+  // This Mac's real Homebrew (fixed paths in mac_setup.sh) decides the rest.
+  writeFileSync(zprofile, '\n# ai-builder: local tools\nexport PATH="$HOME/.local/bin:$PATH"\n\n# ai-builder: Homebrew\neval "$(/opt/homebrew/bin/brew shellenv)"\n');
+  s = await macStatus({ env: testEnv(home) });
+  assert.equal(s.shellenv, s.homebrew === 'ok' ? 'ok' : 'missing');
+  const r = bash(home, 'mac_setup.sh', ['status']);
+  if (s.homebrew !== 'ok') assert.match(r.stdout, /^shellenv missing needs Homebrew first$/m);
 });
 
 test('macStatus does not count ShipKit\'s own Electron as installed Node', async () => {

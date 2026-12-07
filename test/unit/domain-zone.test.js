@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { withTempHome } from './home.js';
 
 const { lib } = await withTempHome();
-const { fetchZoneId, readSecretValue, ZONE_TIMEOUT_MS } = await import('../../src/main/core/domain.js');
+const { fetchZoneId, readSecretValue, registrarDefaults, ZONE_TIMEOUT_MS } = await import('../../src/main/core/domain.js');
 const { createApi } = await import('../../src/main/api.js');
 const { createMock } = await import('../../src/main/core/mock.js');
 
@@ -85,4 +85,16 @@ test('mock mode returns a fake 32-hex Zone ID', async () => {
   const { zoneId } = await api.call('domain.zone');
   assert.match(zoneId, /^[a-f0-9]{32}$/);
   assert.equal(lib.readState().domain.zoneId, zoneId);
+});
+
+test('registrarDefaults names the registrar only when every nameserver is its own default', () => {
+  assert.equal(registrarDefaults(['ns07.domaincontrol.com', 'ns08.domaincontrol.com']), 'GoDaddy');
+  assert.equal(registrarDefaults(['dns1.registrar-servers.com', 'dns2.registrar-servers.com']), 'Namecheap');
+  assert.equal(registrarDefaults(['curitiba.ns.porkbun.com', 'fortaleza.ns.porkbun.com', 'maceio.ns.porkbun.com', 'salvador.ns.porkbun.com']), 'Porkbun');
+  assert.equal(registrarDefaults(['ns01.squarespacedns.com', 'ns02.squarespacedns.com']), 'Squarespace');
+  assert.equal(registrarDefaults(['ns-cloud-a1.googledomains.com', 'ns-cloud-a2.googledomains.com']), 'Squarespace');
+  for (const ns of [[], ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'], ['ns07.domaincontrol.com', 'ada.ns.cloudflare.com'],
+    ['ns07.domaincontrol.com', 'dns1.registrar-servers.com'], ['domaincontrol.com.evil.example'], ['porkbun.com'], ['ns1.notdomaincontrol.com']]) {
+    assert.equal(registrarDefaults(ns), null, ns.join(','));
+  }
 });

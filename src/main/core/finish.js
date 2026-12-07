@@ -17,13 +17,14 @@ export function projectsDir(state) {
 // ❌ lines that are only a wait on someone else get `waiting: true` (check.run and
 // finish.result.details). "Waiting" never means something the person still has to do:
 // the nameserver line counts only once they have pressed "Check if it's switched"
-// (domain.nsCheckedAt); before that, changing the nameservers is still theirs to do.
+// (domain.nsCheckedAt), and only if the last domain.nameservers lookup didn't still show the
+// registrar's own defaults (domain.nsRegistrarStill); otherwise changing them is still theirs to do.
 const APPLE_WAIT = /Apple hasn't finished approving|owner hasn't added you to their Apple team|company's Apple account isn't ready yet/;
 export function markWaiting(service, items, state = {}) {
   const isWait = (text) => {
     if (service === 'apple') return APPLE_WAIT.test(text);
     if (service !== 'domain' || !/isn't active for it yet/.test(text)) return false;
-    return /newly bought domain/.test(text) || !!state.domain?.nsCheckedAt;
+    return /newly bought domain/.test(text) || (!!state.domain?.nsCheckedAt && state.domain?.nsRegistrarStill !== true);
   };
   return (items || []).map((i) => (i.status === 'bad' && isWait(i.text) ? { ...i, waiting: true } : i));
 }

@@ -83,7 +83,7 @@ test('waitingOnly needs every ❌ to be a waiting one', () => {
   assert.equal(waitingOnly(res({ status: 'bad', text: "Apple hasn't finished approving" })), false);
 });
 
-test('a failing check takes the owning step from done to pending (check.run and finish.run)', async () => {
+test('a failing check takes the owning step from done to recheck, never pending (check.run and finish.run)', async () => {
   assert.deepEqual(STEP_OF_SERVICE, {
     prereqs: 'mac', github: 'github', cloudflare: 'cloudflare', domain: 'domain', railway: 'railway', apple: 'iphone', expo: 'iphone', xcode: 'iphone',
   });
@@ -91,9 +91,9 @@ test('a failing check takes the owning step from done to pending (check.run and 
   const api = createApi({ mock });
   await api.call('state.patch', { patch: { plans: { data: 'none', ios: 'no' }, domain: { situation: 'none' }, status: { github: 'done', cloudflare: 'done', mac: 'done', iphone: 'done' } } });
   await api.call('check.run', { service: 'github' });
-  assert.equal(lib.readState().status.github, 'pending');
+  assert.equal(lib.readState().status.github, 'recheck');
   await api.call('check.run', { service: 'apple' });
-  assert.equal(lib.readState().status.iphone, 'pending');
+  assert.equal(lib.readState().status.iphone, 'recheck');
   // a passing check leaves done alone; an unset status stays unset
   mock.world().loggedIn.add('github');
   await api.call('state.patch', { patch: { status: { github: 'done' } } });
@@ -102,9 +102,70 @@ test('a failing check takes the owning step from done to pending (check.run and 
   await api.call('check.run', { service: 'railway' });
   assert.equal(lib.readState().status.railway, undefined);
   await finish(api);
-  assert.equal(lib.readState().status.cloudflare, 'pending');
+  assert.equal(lib.readState().status.cloudflare, 'recheck');
   assert.equal(lib.readState().status.mac, 'done');
   assert.equal(lib.readState().status.github, 'done');
+  // The person's own "Finish this later" stays pending; a recheck step is not done, so it stays recheck.
+  await api.call('state.patch', { patch: { status: { github: 'pending' } } });
+  mock.world().loggedIn.delete('github');
+  await api.call('check.run', { service: 'github' });
+  assert.equal(lib.readState().status.github, 'pending');
+  await api.call('check.run', { service: 'cloudflare' });
+  assert.equal(lib.readState().status.cloudflare, 'recheck');
+});
+
+test('domain: the registrar\'s own nameservers still there is something to do, not a wait', async () => {
+  const mock = createMock({ scenario: 'fail-logins', delayMs: 1 });
+  const godaddy = mock.edges.nameservers;
+  let lookup = godaddy;
+  mock.edges.nameservers = (d) => lookup(d);
+  const api = createApi({ mock });
+  await api.call('state.patch', { patch: { plans: { data: 'none', ios: 'no' }, domain: { situation: 'cloudflare', name: 'example.com', nsCheckedAt: new Date().toISOString() } } });
+  const ns = await api.call('domain.nameservers', { domain: 'example.com' });
+  assert.deepEqual(ns, { nameservers: ['ns07.domaincontrol.com', 'ns08.domaincontrol.com'], onCloudflare: false, registrarStill: true, registrar: 'GoDaddy' });
+  assert.equal(lib.readState().domain.nsRegistrarStill, true);
+  let r = await finish(api);
+  assert.equal(r.details.domain.items[0].waiting, undefined);
+  assert.ok(!r.waiting.includes('domain'));
+  assert.equal((await api.call('check.run', { service: 'domain' })).items[0].waiting, undefined);
+  // Once the lookup no longer shows the registrar's defaults, the same line is a wait.
+  lookup = async () => ['ns1.example-dns.net', 'ns2.example-dns.net'];
+  assert.deepEqual(await api.call('domain.nameservers', { domain: 'example.com' }), {
+    nameservers: ['ns1.example-dns.net', 'ns2.example-dns.net'], onCloudflare: false, registrarStill: false, registrar: null,
+  });
+  assert.equal(lib.readState().domain.nsRegistrarStill, false);
+  r = await finish(api);
+  assert.deepEqual(r.waiting, ['domain']);
+  assert.equal(r.details.domain.items[0].waiting, true);
+});
+
+test('<service>.connected: false when a check no longer shows the login, true after a pass or a finished login', async () => {
+  const mock = createMock({ scenario: 'happy', delayMs: 1 });
+  let checks = mock.edges.runChecks;
+  mock.edges.runChecks = (o) => checks(o);
+  const api = createApi({ mock });
+  await api.call('state.patch', { patch: { plans: { data: 'railway', ios: 'now', iosPath: 'expo' }, github: { username: 'octo-test' } } });
+  for (const svc of ['github', 'cloudflare', 'railway', 'expo']) {
+    mock.world().loggedIn.add(svc);
+    assert.equal((await api.call('check.run', { service: svc })).ok, true, svc);
+    assert.equal(lib.readState()[svc].connected, true, svc);
+    mock.world().loggedIn.delete(svc);
+    assert.equal((await api.call('check.run', { service: svc })).ok, false, svc);
+    assert.equal(lib.readState()[svc].connected, false, svc);
+  }
+  assert.equal(lib.readState().github.username, 'octo-test');
+  // Logged in but another item fails (git name/email): still connected.
+  checks = async () => ({ services: { github: { pass: false, lines: [
+    { status: 'ok', text: 'GitHub: logged in as octo-test' }, { status: 'bad', text: 'Name and email for your work not set yet — click Set it now in the GitHub step' },
+  ] } } });
+  await api.call('check.run', { service: 'github' });
+  assert.equal(lib.readState().github.connected, true);
+  // A finished login sets it back (cloudflare-device counts as cloudflare).
+  await api.call('login.start', { service: 'cloudflare-device' });
+  for (let i = 0; i < 500 && (await api.call('job.get', { key: 'login-cloudflare-device' })).state === 'running'; i++) await tick();
+  assert.equal(lib.readState().cloudflare.connected, true);
+  // Other services never get the key.
+  assert.equal(lib.readState().domain?.connected, undefined);
 });
 
 test('apple.setIds validates everything before saving anything', async () => {
@@ -139,5 +200,5 @@ test('mock check lines say what to do, and Cloudflare shows the recorded email',
   assert.equal(lib.readState().cloudflare.email, 'linda@example.com');
   // happy domain: nameservers active, then the token and Zone ID are checked
   const d = (await api.call('check.run', { service: 'domain' })).items.map((i) => i.text);
-  assert.deepEqual(d, ['Domain example.com: active on Cloudflare', 'Cloudflare DNS token: not saved yet — save it in the Domain step', 'Zone ID: not saved yet — get it in the Domain step']);
+  assert.deepEqual(d, ['Domain example.com: active on Cloudflare', 'Cloudflare DNS token: not saved yet — save it in the Domain step', "ShipKit hasn't found your domain on Cloudflare yet — open the Domain step and click Look again"]);
 });

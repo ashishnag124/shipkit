@@ -5,7 +5,7 @@
 // talk to the app (secretField, externalLink, jobPanel, copy diagnostics) and helpers
 // that depend on the comfort level (term, details, onlyNew) work without extra arguments.
 
-import { define, BROWSER_NOTE, COME_BACK_NOTE, JOB_FAILED } from './copy.js';
+import { define, BROWSER_NOTE, COME_BACK_NOTE, JOB_FAILED, JOB_UNCHANGED, JOB_STUCK } from './copy.js';
 
 export { BROWSER_NOTE };
 
@@ -96,19 +96,36 @@ export function callout(kind, ...children) {
 }
 
 // A collapsed block (e.g. "Having trouble?"). Collapsed by default at both comfort levels.
-// Optional first child { open: true|false } overrides that. (The options object is an addition.)
+// Optional first child { open: true|false, key } overrides that. (The options object is an addition.)
+// Once the person opens or closes a block, it stays that way across re-renders of the same
+// step: the state is kept by a stable key (the step on screen + `key`, or the summary and the
+// start of the body text when no key is given).
+const openState = new Map();
+const detailsKey = (summary, body, key) => {
+  const step = (document.body && document.body.dataset.step) || '';
+  const sum = summary instanceof Node ? summary.textContent : String(summary);
+  return `${step}|${key !== undefined && key !== null ? key : `${sum}|${body.textContent.slice(0, 80)}`}`;
+};
 export function details(summary, ...children) {
-  let open = false;
+  let open = false, key = null;
   if (children[0] && typeof children[0] === 'object' && !(children[0] instanceof Node) && !Array.isArray(children[0])) {
     const o = children.shift();
     if (typeof o.open === 'boolean') open = o.open;
+    if (o.key !== undefined) key = o.key;
   }
-  return h('details', { class: 'sk-details', open }, h('summary', null, summary), h('div', { class: 'sk-details-body' }, ...children));
+  const body = h('div', { class: 'sk-details-body' }, ...children);
+  const k = detailsKey(summary, body, key);
+  if (openState.has(k)) open = openState.get(k);
+  const el = h('details', { class: 'sk-details', open }, h('summary', null, summary), body);
+  el.addEventListener('toggle', () => { openState.set(k, el.open); });
+  return el;
 }
 
-// The Terminal fallback for whoever is helping: always collapsed.
+// The Terminal fallback for whoever is helping: collapsed until someone opens it.
+// Optional first child { key } as for details().
 export function helperDetails(...children) {
-  return details('For a helper: do this from Terminal', { open: false }, ...children);
+  const o = children[0] && typeof children[0] === 'object' && !(children[0] instanceof Node) && !Array.isArray(children[0]) ? children.shift() : {};
+  return details('For a helper: do this from Terminal', { open: false, key: o.key }, ...children);
 }
 
 // One copyable line (e.g. a Terminal command), shown in monospace. (Addition.)
@@ -249,38 +266,46 @@ export function secretField({ name, label, hint, present, onsaved }) {
   return wrap;
 }
 
-// Opens url in the person's browser (through main's allowlist), after saying so.
-export async function openExternal(url, noteHost) {
-  if (noteHost) {
-    noteHost.replaceChildren(h('span', { class: 'sk-browser-note', role: 'status' }, BROWSER_NOTE));
-    await new Promise((r) => setTimeout(r, 900));
-  }
+// Opens url in the person's browser (through main's allowlist). The "opens in your browser"
+// line is already on screen before the click (see externalLink).
+export async function openExternal(url) {
   return cfg.call('external.open', { url });
 }
 
 // Where the "opens in your browser" line goes: its own line under the list item, paragraph or
-// callout the link sits in — never inside the sentence. One note per block.
+// callout the link sits in — never inside the sentence.
 function noteLineFor(el) {
   const block = el.closest('li, p, .sk-callout-body, .sk-field, td') || el.parentElement;
   if (!block) return null;
+  const line = h('div', { class: 'sk-browser-line' }, h('span', { class: 'sk-browser-note' }, BROWSER_NOTE));
   const inList = block.tagName === 'LI' || block.classList.contains('sk-callout-body') || block.tagName === 'TD';
-  if (inList) {
-    let line = [...block.children].find((c) => c.classList.contains('sk-browser-line'));
-    if (!line) { line = h('div', { class: 'sk-browser-line' }); block.append(line); }
-    return line;
-  }
-  const next = block.nextElementSibling;
-  if (next && next.classList.contains('sk-browser-line')) return next;
-  const line = h('div', { class: 'sk-browser-line' });
-  block.after(line);
+  if (inList) block.append(line); else block.after(line);
   return line;
+}
+
+// Once per screen, at both comfort levels: a quiet line under the first external link that
+// can be seen (not one inside a closed "Having trouble?" block), shown before anything is clicked.
+function placeBrowserNote() {
+  const root = document.getElementById('step-body');
+  if (!root || root.querySelector('.sk-browser-line')) return;
+  const links = [...root.querySelectorAll('.sk-external > .sk-link')];
+  const first = links.find((b) => !b.closest('details:not([open])'));
+  if (first) noteLineFor(first);
+}
+let notePending = false;
+function scheduleBrowserNote() {
+  if (notePending) return;
+  notePending = true;
+  // After the shell (or a step's own redraw) has put the new nodes on screen.
+  setTimeout(() => { notePending = false; placeBrowserNote(); }, 0);
 }
 
 export function externalLink(label, url) {
   const btn = h('button', { type: 'button', class: 'sk-link', title: BROWSER_NOTE }, label, h('span', { class: 'sk-ext', 'aria-hidden': 'true' }, ' ↗'));
   btn.addEventListener('click', async () => {
-    try { await openExternal(url, noteLineFor(btn)); } catch (err) { cfg.onError(err); }
+    try { await openExternal(url); } catch (err) { cfg.onError(err); }
   });
+  scheduleBrowserNote();
   return h('span', { class: 'sk-external' }, btn);
 }
 
@@ -298,12 +323,13 @@ export async function copyDiagnostics() {
   const r = await cfg.call('diagnostics.get');
   return copyText((r && r.text) || '');
 }
-export function diagnosticsButton(label = 'Copy diagnostics') {
+// opts.kind: 'secondary' (default) or 'link' for a quiet inline version.
+export function diagnosticsButton(label = 'Copy diagnostics', opts = {}) {
   const btn = button(label, async () => {
     const ok = await copyDiagnostics();
     btn.textContent = ok ? 'Copied ✓ — paste it in a message to whoever is helping you' : 'Couldn’t copy';
     setTimeout(() => { btn.textContent = label; }, 4000);
-  }, { kind: 'secondary' });
+  }, { kind: opts.kind || 'secondary' });
   return btn;
 }
 
@@ -314,19 +340,30 @@ export function diagnosticsButton(label = 'Copy diagnostics') {
 //             `progress` prefixes the live line: "Installing Python… 4 of 9".
 //             `site` names the website for "Copy code & open <site>".
 //             `failed` is the title of the failure box; its body is job.reason (plain words from main).
+//             `causes`  extra common reasons, finishing "This can happen when …", e.g. "the page was
+//                       closed, the code ran out of time, or the browser was signed in to a different account".
+//             `unchanged` the reassurance after a failure (default: nothing on the Mac, website or
+//                       email was changed); pass a truer line for jobs that may have changed something.
+//             `stuck`   shown from the second failure in this visit to the step (default: Finish this
+//                       later, then Help → Copy diagnostics, and send it to a helper).
 //   onDone    (job) => void, called once when this panel sees the job finish successfully
 //   onUpdate  (job) => void, called on every job update (e.g. to refresh a checklist alongside)
 //   bigCode   show a one-time login code huge, with "Copy code & open <site>"
 //   small     show the start button as a small secondary button (e.g. "Retry this part")
-// Re-rendering is safe: a new panel picks up a running job via job.get.
+// Re-rendering is safe: a new panel picks up a running job via job.get. A failed job shows one
+// failure box per panel; failures are counted per job key for this visit to the step (the shell
+// calls newVisit() when the step changes), so a re-render never counts the same failure twice.
 const codesShown = new Set();
+const failures = new Map(); // job key → failures seen in this visit
+export function newVisit() { failures.clear(); }
 export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = false, disabled = false, small = false }) {
   const L = {
     start: 'Start', running: 'Working on it…', done: 'Done', failed: 'That didn’t finish.',
-    retry: 'Try again', site: 'the website', cancel: 'Stop', progress: 'Installing', ...labels,
+    retry: 'Try again', site: 'the website', cancel: 'Stop', progress: 'Installing',
+    unchanged: JOB_UNCHANGED, stuck: JOB_STUCK, ...labels,
   };
   const root = h('div', { class: 'sk-job', 'aria-live': 'polite' });
-  let job = null, timer = null, sawRunning = false, doneFired = false, lastSig = null;
+  let job = null, timer = null, sawRunning = false, doneFired = false, lastSig = null, failCounted = false;
 
   const stop = () => { if (timer) { clearTimeout(timer); timer = null; } };
   const poll = () => {
@@ -337,12 +374,13 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
     }, 1500);
   };
   const run = async (opts = {}) => {
+    failCounted = false; sawRunning = false;
     try {
       const r = await start(opts);
       // A start that returns a finished result directly (no job state) counts as done.
       set(r && r.state ? r : { key, state: 'done', ...(r || {}) }, true);
     } catch (err) {
-      set({ key, state: 'failed', reason: err.message || String(err) });
+      set({ key, state: 'failed', reason: err.message || String(err) }, true);
     }
   };
   function set(next, started = false) {
@@ -352,13 +390,18 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
       doneFired = true;
       if (onDone) Promise.resolve().then(() => onDone(job)).catch((e) => cfg.onError(e));
     }
+    // Count a failure only when this panel saw it happen (not one picked up on a re-render).
+    if (job.state === 'failed' && (sawRunning || started) && !failCounted) {
+      failCounted = true;
+      failures.set(key, (failures.get(key) || 0) + 1);
+    }
     if (onUpdate) { try { onUpdate(job); } catch (e) { console.error(e); } }
     draw();
   }
   function draw() {
     const s = job ? job.state : 'none';
     const p = (job && job.progress) || null;
-    const sig = JSON.stringify([s, p, job && job.code, job && job.url, job && job.waitingOn, job && job.reason, job && job.error, job && job.tail, disabled]);
+    const sig = JSON.stringify([s, p, job && job.code, job && job.url, job && job.waitingOn, job && job.reason, job && job.error, job && job.tail, disabled, failures.get(key) || 0]);
     if (sig === lastSig) return; // nothing visible changed: keep focus and scroll where they are
     lastSig = sig;
     const hadFocus = root.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
@@ -379,15 +422,13 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
       }
       let codeBox = null;
       if (bigCode && job.code) {
-        const note = h('div', { class: 'sk-browser-note-host' });
         codeBox = h('div', { class: 'sk-bigcode-wrap' },
           h('div', { class: 'sk-bigcode-label' }, 'Your one-time code'),
           h('div', { class: 'sk-bigcode', 'aria-label': `One-time code ${job.code.split('').join(' ')}` }, job.code),
           button(`Copy code & open ${L.site}`, async () => {
             await copyText(job.code);
-            if (job.url) await openExternal(job.url, note);
+            if (job.url) await openExternal(job.url);
           }),
-          note,
           h('small', { class: 'sk-hint' }, 'On that page, paste the code (⌘V) and approve. ShipKit notices by itself when you’re done.'),
           h('p', { class: 'sk-come-back' }, COME_BACK_NOTE));
         codeBox.querySelector('button').dataset.focusKey = 'code';
@@ -410,8 +451,13 @@ export function jobPanel({ key, start, labels = {}, onDone, onUpdate, bigCode = 
       const tail = Array.isArray(job.tail) ? job.tail.join('\n') : (job.tail || '');
       const retry = button(L.retry, () => run({ restart: true }), { kind: small ? 'secondary' : 'primary' });
       retry.dataset.focusKey = 'retry';
+      const times = failures.get(key) || 0;
       root.replaceChildren(
-        callout('attention', L.failed, para(job.reason || job.error || JOB_FAILED)),
+        callout('attention', L.failed,
+          para(job.reason || job.error || JOB_FAILED),
+          L.causes ? para(`This can happen when ${String(L.causes).replace(/\.$/, '')}.`) : null,
+          L.unchanged ? para(L.unchanged) : null,
+          times >= 2 && L.stuck ? para(h('b', null, L.stuck)) : null),
         h('div', { class: 'sk-row' }, retry),
         details('Details for a helper', { open: false },
           tail ? h('pre', { class: 'sk-pre' }, tail) : para('No extra details were recorded.'),

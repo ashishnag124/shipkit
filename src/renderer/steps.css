@@ -60,12 +60,10 @@
 /* A finished part or sub-part, folded to one line. */
 .sk-done-line { margin: .4rem 0; color: var(--muted, #5b5b66); }
 
-/* Cloudflare's "Option A": a separate, quieter alternative — its button is not the big one. */
-.sk-option { margin: 1.25rem 0 1rem; padding: .75rem 1rem; border: 1px dashed var(--line, #e3e3e8); border-radius: 10px; }
-.sk-option-title { margin: 0 0 .25rem; font-size: 1rem; }
-.sk-option .sk-btn-primary { background: transparent; color: var(--accent, #0a58ca); }
+/* "Apple says you're not on the team yet": room before the question under it. */
+.sk-part .sk-callout-attention { margin-bottom: 1rem; }
 
 /* "Text this to the owner": a message to copy. */
 .sk-textbox { margin: .75rem 0; padding: .75rem 1rem; border: 1px solid var(--line, #e3e3e8); border-radius: 10px; background: var(--card, #fff); }
 .sk-textbox-label { font-weight: 650; margin-bottom: .25rem; }
-.sk-textbox-text { margin: 0 0 .5rem; user-select: all; }
+.sk-textbox-text { margin: 0 0 .5rem; user-select: all; white-space: pre-wrap; }

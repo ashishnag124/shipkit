@@ -1,12 +1,11 @@
 // Step: GitHub — account, connect this Mac (gh auth login --web as a job), git identity.
-import { h, para, term, callout, jobPanel, externalLink } from '../ui.js';
-import { st, isVerified, rich, counter, part, helperBlock, terminalLine, asyncButton, hasAccountChoice, hasAccount, loginDone } from './_shared.js';
+import { h, para, term, callout, jobPanel } from '../ui.js';
+import { st, isVerified, rich, counter, part, helperBlock, terminalLine, asyncButton, hasAccountChoice, hasAccount, loginDone, mini } from './_shared.js';
 
 let ident = null; // last git.identity answer
 let identLoading = false;
 
-// Connected = the login job finished, or the last real check passed, or the login recorded
-// a username and no check has run since. The shell's own check then decides the ✓.
+// Connected = github.connected from main (see loginDone). The shell's own check then decides the ✓.
 function connected(view) {
   return loginDone(view, 'github', ['login-github'], 'username');
 }
@@ -64,6 +63,7 @@ export default {
   title: 'GitHub',
   applies() { return true; },
   service: 'github',
+  doneWord: 'connected',
   minutes(view) { return isVerified(view, 'github') ? 0 : hasAccount(view, 'github') === 'no' ? 10 : 5; },
   ready(view) { return connected(view); },
 
@@ -81,14 +81,20 @@ export default {
     if (!isOn) {
       body.push(hasAccountChoice(ctx, 'github', 'GitHub'));
       if (has === 'no') {
-        // Worded to survive small changes to GitHub's sign-up pages. Re-verify against github.com/signup.
-        body.push(part('Make your account', false, n.list([
-          h('span', null, 'Go to ', externalLink('github.com/signup', 'https://github.com/signup'), ' and sign up with your personal email. Pick a username you\'re happy for people to see.'),
-          'GitHub emails you a code — type it in. If it shows a short puzzle, solve it. If it asks about a plan, choose **Free**.',
-          h('span', null, 'If it asks you to set up ', term('two-factor authentication', 'a second check when you sign in, so nobody can get in with just your password'),
-            ', use whichever it offers; a ', h('b', null, 'passkey'), ' (your fingerprint) is easiest if offered.'),
-          'If it shows **recovery codes**, save them in your Notes app or password manager — they get you back in if you lose your Mac.',
-        ])));
+        // One trip: GitHub's sign-in page (opened by Connect GitHub) has "Create an account".
+        // Worded to survive small changes to GitHub's sign-up pages. VERIFY against github.com/signup
+        // (two-factor choices offered to new accounts: passkey / authenticator app / SMS).
+        body.push(part('Make your account and connect, in one go', false,
+          para('No need to sign up separately. Click Connect GitHub below, then Copy code & open GitHub. GitHub\'s sign-in page opens: click Create an account there first. Once you\'re signed up, GitHub asks for the code — paste it (⌘V) and approve.'),
+          mini('github-signup', 'What GitHub will ask when you sign up', n.list([
+            'Your email, a password and a username. Pick a username you\'re happy for people to see.',
+            'GitHub emails you a code — type it in. If it shows a short puzzle, solve it. If it asks about a plan, choose **Free**.',
+            h('span', null, 'GitHub will ask how to protect your account. If it offers a ', h('b', null, 'passkey'), ', choose it and use your fingerprint or Mac password. If it shows a square barcode (QR code) for an "authenticator app", look for ',
+              h('b', null, 'SMS'), ' or ', h('b', null, 'text message'), ' and choose that instead. If neither is offered, click ',
+              h('b', null, 'Finish this later'), ' and ask someone to help with this one screen.'),
+            'If it shows **recovery codes**, save them in your Notes app or password manager — they get you back in if you lose your Mac.',
+            'If the code from ShipKit has run out by the time you\'re signed up, click **Connect GitHub** again for a new one.',
+          ]))));
       }
     }
 
@@ -99,7 +105,10 @@ export default {
         jobPanel({
           key: 'login-github',
           start: (opts) => ctx.call('login.start', { service: 'github', ...(opts || {}) }),
-          labels: { start: 'Connect GitHub', running: 'Waiting for you to approve in your browser…', done: 'GitHub is connected', failed: 'GitHub didn\'t connect', site: 'GitHub', retry: 'Connect GitHub' },
+          labels: {
+            start: 'Connect GitHub', running: 'Waiting for you to approve in your browser…', done: 'GitHub is connected', failed: 'GitHub didn\'t connect', site: 'GitHub', retry: 'Connect GitHub',
+            causes: 'the GitHub page was closed before you clicked Authorize, the code ran out (it lasts 15 minutes), or the internet dropped', // VERIFY 15 minutes
+          },
           bigCode: true,
           onDone: async () => { ident = null; await ctx.refresh(); ctx.rerender(); },
         }),

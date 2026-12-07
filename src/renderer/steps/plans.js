@@ -1,7 +1,7 @@
 // Step 2: what they'll build. One question at a time (answered ones collapse to a line with
 // "Change"), extra options tucked away, and a cost table that follows the answers.
 import { h, para, choice, multiChoice, textField, button, callout, details, term } from '../ui.js';
-import { GLOSSARY, COST, REGISTRARS, OWNER, formatMinutes } from '../copy.js';
+import { GLOSSARY, COST, REGISTRARS, OWNER } from '../copy.js';
 
 const st = (view) => (view && view.state) || {};
 const DOMAIN_RE = /^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -117,28 +117,8 @@ function costTable(s) {
     h('table', { class: 'sk-table' },
       h('tbody', null, rows.map((r) => h('tr', null, h('td', null, r.what), h('td', { class: 'price' }, r.price))))),
     para({ class: 'sk-hint' }, card.length
-      ? `Only ${card.map((r) => r.what.replace(/^A new /, 'the new ')).join(' and ')} will ask you for a card. Nothing else should — if a page asks, stop.`
-      : `Nothing here asks you for a card${ownerPays ? ` — Apple asks ${owner === 'company' ? 'the company' : 'the business owner'} when they sign up` : ''}. If a page asks you for one, stop — you don’t need it.`));
-}
-
-// One time estimate for these answers, and what added the most to it.
-function timeBox(ctx, s) {
-  const view = ctx.view;
-  const est = ctx.estimate();
-  const without = (patch) => {
-    const st2 = { ...s, plans: { ...(s.plans || {}), ...(patch.plans || {}) }, domain: { ...(s.domain || {}), ...(patch.domain || {}) } };
-    return est.left - ctx.estimate({ ...view, state: st2 }).left;
-  };
-  const p = s.plans || {}, d = s.domain || {};
-  const adds = [];
-  const add = (mins, text) => { if (mins >= 10) adds.push(text.replace('{t}', formatMinutes(mins))); };
-  if (p.ios === 'now') add(without({ plans: { ios: 'no' } }), 'iPhone apps add {t}, mostly waiting on Apple.');
-  if (p.data === 'railway') add(without({ plans: { data: 'cloudflare' } }), 'Railway adds {t}.');
-  if (d.situation && d.situation !== 'none') add(without({ domain: { situation: 'none' } }), d.dnsPlan === 'keep' ? 'Your domain adds {t}.' : 'Your domain adds {t}, plus waiting for Cloudflare.');
-  return h('div', { class: 'time-box', role: 'status' },
-    h('h3', null, 'How long this takes'),
-    para(`${est.text.charAt(0).toUpperCase()}${est.text.slice(1)} of clicking for these choices.`),
-    ...adds.map((t) => para({ class: 'sk-hint' }, t)));
+      ? `Only ${card.map((r) => r.what.replace(/^A new /, 'the new ')).join(' and ')} will ask you for a card — and Claude, if you don’t have a paid plan yet. Nothing else should — if a page asks, stop.`
+      : `Nothing here asks you for a card, apart from Claude if you don’t have a paid plan yet${ownerPays ? ` (Apple asks ${owner === 'company' ? 'the company' : 'the business owner'} when they sign up)` : ''}. If any other page asks you for one, stop — you don’t need it.`));
 }
 
 export default {
@@ -147,7 +127,6 @@ export default {
   applies() { return true; },
   service: null,
   minutes() { return 4; },
-  showsTime: true, // the time box below is this screen's one estimate
 
   render(ctx) {
     const s = st(ctx.view);
@@ -174,7 +153,7 @@ export default {
       const isEditing = editing === q.key;
       if (v && !isEditing) {
         out.push(h('div', { class: 'answered' },
-          h('div', null, h('span', { class: 'answered-q' }, q.key === 'registrar' && (s.domain || {}).registrarFound ? 'Where your domain’s name is held' : q.ask), h('span', { class: 'answered-a' }, labelFor(q, v, s))),
+          h('div', null, h('span', { class: 'answered-q' }, q.key === 'registrar' && (s.domain || {}).registrarFound ? 'Who looks after your domain’s name' : q.ask), h('span', { class: 'answered-a' }, labelFor(q, v, s))),
           button('Change', () => { editing = q.key; ctx.rerender(); reveal(); }, { kind: 'link' })));
         if (q.key === 'registrar' && (s.domain || {}).registrarFound) out.push(foundNote(v));
         continue;
@@ -207,7 +186,6 @@ export default {
         onchange: async (vals) => { await ctx.patch({ plans: { tools: vals } }); },
       })));
 
-    out.push(timeBox(ctx, s));
     out.push(costTable(s));
     return h('div', null, ...out);
   },

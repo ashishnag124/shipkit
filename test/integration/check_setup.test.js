@@ -131,7 +131,7 @@ test('domain on Cloudflare: then the DNS token and the Zone ID are checked', () 
   assert.deepEqual(domainLines(r.stdout), [
     '✅ Domain example.test: active on Cloudflare',
     '❌ Cloudflare DNS token: not saved yet — save it in the Domain step',
-    '❌ Zone ID: not saved yet — get it in the Domain step',
+    "❌ ShipKit hasn't found your domain on Cloudflare yet — open the Domain step and click Look again",
   ]);
   assert.equal(verified(home).domain.ok, false);
   const cfg = join(home, '.config', 'ai-builder');

@@ -5,8 +5,7 @@ import { st, isVerified, counter, part, helperBlock, terminalLine, asyncButton, 
 
 let dateErr = '';
 
-// Connected = the login job finished, or the last real check passed, or a login recorded
-// the account's email and no check has run since. The shell's own check then decides the ✓.
+// Connected = railway.connected from main (see loginDone). The shell's own check then decides the ✓.
 function connected(view) {
   return loginDone(view, 'railway', ['login-railway'], 'email');
 }
@@ -23,6 +22,7 @@ export default {
   title: 'Railway',
   applies(view) { return ((st(view).plans || {}).data) === 'railway'; },
   service: 'railway',
+  doneWord: 'connected',
   minutes(view) { return isVerified(view, 'railway') ? 0 : 10; },
   ready(view) { return connected(view); },
 
@@ -61,7 +61,8 @@ export default {
         jobPanel({
           key: 'login-railway',
           start: (opts) => ctx.call('login.start', { service: 'railway', ...(opts || {}) }),
-          labels: { start: 'Connect Railway', running: 'Waiting for you to approve in your browser…', done: 'Railway is connected', failed: 'Railway didn\'t connect', site: 'Railway', retry: 'Connect Railway' },
+          labels: { start: 'Connect Railway', running: 'Waiting for you to approve in your browser…', done: 'Railway is connected', failed: 'Railway didn\'t connect', site: 'Railway', retry: 'Connect Railway',
+            causes: 'the Railway page was closed before you clicked Authorize, you aren\'t signed in to Railway in that browser, or the internet dropped' },
           bigCode: true,
           onDone: async () => { await ctx.refresh(); ctx.rerender(); },
         }),

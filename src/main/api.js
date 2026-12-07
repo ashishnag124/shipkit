@@ -11,12 +11,12 @@ import {
 } from '../../resources/scripts/lib.mjs';
 import { runChecks, SERVICES } from './core/checks.js';
 import { redact } from './core/secrets.js';
-import { mergeAllowRules } from './core/claude.js';
+import { claudeAppStatus, mergeAllowRules } from './core/claude.js';
 import { createJobs } from './core/jobs.js';
 import { MAC_RETRY, MAC_START_ACTIONS, homebrewNeedsTerminal, macJobSpec, realMacStatus, runMacAll } from './core/mac.js';
 import { ACCOUNT_FIELDS, LOGIN_SERVICES, accountService, accountWhoami, gitIdentity, loginEnv, loginJobSpec } from './core/logins.js';
 import { setIds, storeKey, TEAM_TYPES } from './core/apple.js';
-import { domainArg, fetchZoneId, onCloudflare, readSecretValue, realNameservers, realWhois } from './core/domain.js';
+import { domainArg, fetchZoneId, onCloudflare, readSecretValue, realNameservers, realWhois, registrarDefaults } from './core/domain.js';
 import { runFinish, markWaiting } from './core/finish.js';
 import { diagnosticsText } from './core/diagnostics.js';
 import { PlainError } from './core/errors.js';
@@ -89,6 +89,7 @@ function realEdges(deps) {
     jobSpec: (key, spec) => spec,
     runChecks: (opts) => runChecks({ ...opts, scriptsDir, shimDir, env }),
     macStatus: () => realMacStatus({ scriptsDir, shimDir, env }),
+    claudeAppStatus: async () => claudeAppStatus({ shimDir, env }),
     gitIdentity: (apply) => gitIdentity(apply, { env: childEnvFor(), onLogin: (login) => patchState({ github: { username: login } }) }),
     whoami: (service) => accountWhoami(service, { env: childEnvFor() }),
     whois: (d) => realWhois(d, { env: childEnvFor() }),
@@ -104,13 +105,19 @@ function realEdges(deps) {
 }
 
 // The step that owns each checked service: a failing check takes that step's ✓ away.
+// It becomes 'recheck' (a later check failed), never 'pending' (the person's own "Finish this later").
 export const STEP_OF_SERVICE = {
   prereqs: 'mac', github: 'github', cloudflare: 'cloudflare', domain: 'domain', railway: 'railway', apple: 'iphone', expo: 'iphone', xcode: 'iphone',
 };
 function clearStepDone(service) {
   const step = STEP_OF_SERVICE[service];
-  if (step && readState().status?.[step] === 'done') patchState({ status: { [step]: 'pending' } });
+  if (step && readState().status?.[step] === 'done') patchState({ status: { [step]: 'recheck' } });
 }
+
+// <service>.connected in state: true after a passing check or a finished login, false once a
+// check no longer shows the login (e.g. it expired). The remembered account name stays.
+export const LOGIN_LINE = { github: 'GitHub:', cloudflare: 'Cloudflare:', railway: 'Railway:', expo: 'Expo:' };
+const setConnected = (service, connected) => patchState({ [service]: { connected } });
 
 // ---------- calendar ----------
 const icsDate = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
@@ -180,6 +187,8 @@ export function createApi(deps = {}) {
     const ok = s.pass && (service === 'memory' || isVerified(state, service));
     if (ok) await recordAccount(service);
     else if (service !== 'memory') clearStepDone(service);
+    // A check can fail for another reason (e.g. git name/email) while the login line still passes.
+    if (LOGIN_LINE[service]) setConnected(service, ok || s.lines.some((l) => l.status === 'ok' && l.text.startsWith(LOGIN_LINE[service])));
     return { service, ok, items: markWaiting(service, s.lines, state) };
   }
 
@@ -226,6 +235,7 @@ export function createApi(deps = {}) {
         return jobs.start(key, {
           ...spec,
           onDone: async (job) => {
+            setConnected(accountService(service), true);
             await recordAccount(accountService(service));
             await followUp?.(job);
           },
@@ -260,7 +270,10 @@ export function createApi(deps = {}) {
       args: shape({ domain: DOMAIN }, ['domain']),
       run: async ({ domain }) => {
         const nameservers = await edges.nameservers(domainArg(domain));
-        return { nameservers, onCloudflare: onCloudflare(nameservers) };
+        const registrar = registrarDefaults(nameservers);
+        // Read by markWaiting: with the registrar's own nameservers still there it is not a wait.
+        patchState({ domain: { nsRegistrarStill: !!registrar } });
+        return { nameservers, onCloudflare: onCloudflare(nameservers), registrarStill: !!registrar, registrar };
       },
     },
     'domain.zone': {
@@ -288,6 +301,7 @@ export function createApi(deps = {}) {
         return edges.dnsCompare(domainArg(domain), n);
       },
     },
+    'claude.appStatus': { args: none, run: async () => edges.claudeAppStatus() },
     'claude.allowChecks': {
       args: none,
       run: async () => {

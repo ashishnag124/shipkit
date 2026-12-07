@@ -1,7 +1,7 @@
 // Step 4: one "Install everything" button (mac.start { action: 'all' }, job mac-all) and a
 // self-refreshing checklist of what this Mac needs, in the order the installer does it.
 // Rows have no buttons of their own unless that part failed ("Retry this part").
-import { h, para, steps, callout, code, jobPanel, details, term } from '../ui.js';
+import { h, para, steps, callout, code, jobPanel, details, helperDetails, term } from '../ui.js';
 import { GLOSSARY } from '../copy.js';
 
 const st = (view) => (view && view.state) || {};
@@ -31,6 +31,13 @@ function wantedTools(s) {
   return t;
 }
 
+// An install that stopped may have put some tools on the Mac already, so the failure box
+// says that instead of "nothing was changed". This step has no "Finish this later".
+const MAC_FAIL = {
+  unchanged: 'Your website and email weren’t touched. Anything already installed stays installed, and trying again carries on from there.',
+  stuck: 'Still not working? Click Help → Copy diagnostics, and send it to someone who helps you with computers.',
+};
+
 const BREW_INTEL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
 
 let last = null;       // last mac.status result
@@ -51,11 +58,14 @@ function parts(s, status) {
   const tools = wantedTools(s);
   const toolOk = (t) => isOk(item(items, t));
   const shellIt = item(items, 'shellenv');
+  const brewOk = isOk(item(items, 'homebrew'));
+  const toolsOk = tools.every(toolOk);
   return [
     { id: 'clt', ok: isOk(item(items, 'clt')) },
-    { id: 'homebrew', ok: isOk(item(items, 'homebrew')) },
-    { id: 'tools', ok: tools.every(toolOk) },
-    { id: 'shellenv', ok: isOk(shellIt) || (!shellIt && jobs['mac-shellenv'] && jobs['mac-shellenv'].state === 'done') },
+    { id: 'homebrew', ok: brewOk },
+    { id: 'tools', ok: toolsOk },
+    // Follows mac.status; never shown ready before Homebrew and the tools are in.
+    { id: 'shellenv', ok: brewOk && toolsOk && (isOk(shellIt) || (!shellIt && !!jobs['mac-shellenv'] && jobs['mac-shellenv'].state === 'done')), after: !toolsOk },
     { id: 'claude', ok: isOk(item(items, 'claude')) },
   ];
 }
@@ -68,11 +78,12 @@ const needsTerminal = (ctx, status) => {
 
 const ROW = {
   clt: { title: 'Apple’s developer tools', explain: () => para('Free tools from Apple that everything else needs.'), action: 'clt', retry: 'Install Apple’s developer tools' },
-  homebrew: { title: 'Homebrew', explain: () => para(term(...GLOSSARY.homebrew), ' lets ShipKit install the other tools for you.'), action: 'homebrew', retry: 'Install Homebrew' },
+  homebrew: { title: 'Homebrew', explain: () => para('A free, widely used installer. ShipKit uses it to put the other tools on your Mac.'), action: 'homebrew', retry: 'Install Homebrew' },
   tools: { title: 'Developer tools', explain: () => para('The helpers Claude uses to talk to GitHub, Cloudflare and the others.'), action: 'tools', retry: 'Install the tools' },
-  shellenv: { title: 'Finishing touches', explain: (isNew) => para(isNew
-    ? 'Tells your Mac — and Claude — where the new tools are.'
-    : 'Adds ~/.local/bin and Homebrew’s shellenv line to ~/.zprofile (only once; safe to repeat).'), action: 'shellenv', retry: 'Set it up' },
+  shellenv: { title: 'Finishing touches', explain: () => para('Makes the new tools easy for Claude to find.'),
+    helper: () => helperDetails({ key: 'mac-shellenv' },
+      para('What this does: adds ~/.local/bin and Homebrew’s shellenv line to ~/.zprofile (only once; safe to repeat).')),
+    action: 'shellenv', retry: 'Set it up' },
   claude: { title: 'Claude Code', explain: () => para('The version of Claude that builds apps on your Mac.'), action: 'claude', retry: 'Install Claude Code' },
 };
 
@@ -92,6 +103,8 @@ function buildList(ctx, status) {
     const now = running && isCurrent;
     const attention = failed && isCurrent;
     const body = [r.explain(ctx.level === 'new')];
+    if (p.after && !p.ok) body.push(para({ class: 'sk-hint' }, 'Waits until the tools above are in.'));
+    if (r.helper) body.push(r.helper());
 
     if (p.id === 'tools') {
       const tools = wantedTools(s);
@@ -106,7 +119,7 @@ function buildList(ctx, status) {
     if (attention && !(p.id === 'homebrew' && intelBrew)) {
       body.push(jobPanel({
         key: `mac-${r.action}`, start: () => ctx.call('mac.start', { action: r.action }), onDone: refresh, small: true,
-        labels: { start: 'Retry this part', running: 'Trying again…', done: 'Done.', failed: 'That part still didn’t work.', retry: 'Retry this part' },
+        labels: { start: 'Retry this part', running: 'Trying again…', done: 'Done.', failed: 'That part still didn’t work.', retry: 'Retry this part', ...MAC_FAIL },
       }));
     }
 
@@ -129,7 +142,7 @@ function intelSteps() {
     steps([
       'Open Terminal: press ⌘ and Space together, type Terminal, and press Return.',
       h('span', null, 'Click Copy below, click in the Terminal window, press ⌘V, then Return.', code(BREW_INTEL)),
-      'When it asks for a password, type your Mac login password. Nothing appears while you type — that’s normal. Press Return.',
+      'When it asks for a password, type the password you use to unlock this Mac. Nothing appears while you type — that’s normal. Press Return.',
       'When it says “Press RETURN/ENTER to continue”, press Return. It then works for several minutes.',
       'When it’s finished, close Terminal. This row turns green by itself; then click Install everything again.',
     ]));
@@ -206,6 +219,7 @@ function drawButton(ctx) {
         done: 'Installed.',
         failed: 'The install stopped before it finished',
         retry: 'Install everything',
+        ...MAC_FAIL,
       },
     });
     panel.classList.add('mac-all');
@@ -238,7 +252,7 @@ function whatYoullSee() {
     h('strong', null, 'What you’ll see'),
     steps([
       h('span', null, 'A small Apple window opens. Click ', h('b', null, 'Install'), ' — not “Get Xcode” — then Agree. (5–15 minutes.)'),
-      h('span', null, 'Then Apple’s installer opens for Homebrew. Click ', h('b', null, 'Continue → Agree → Install'), ', and type your Mac password if asked.'),
+      h('span', null, 'Then Apple’s installer opens for Homebrew. Click ', h('b', null, 'Continue → Agree → Install'), ', and type the password you use to unlock this Mac if asked.'),
       'After that it carries on by itself — no more passwords. Each row below turns green when it’s done.',
     ]));
 }
@@ -250,6 +264,7 @@ export default {
   service: 'prereqs',
   minutes() { return 10; },
   later: false, // the next steps need these tools: no "Finish this later" while installing
+  doneText: 'Your Mac is set up',
   ready(view) { return allReady(view); },
 
   render(ctx) {

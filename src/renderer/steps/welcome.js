@@ -59,10 +59,12 @@ export default {
 
       callout('info', 'How long this takes',
         para(chosen
-          ? `${cap(est.text)} of clicking for the choices you made. You can stop at any time — ShipKit remembers where you were.`
-          : `${cap(est.text)} of clicking for a simple website setup. iPhone apps add more, partly waiting for Apple. The next screen shows the time for your own choices. You can stop at any time — ShipKit remembers where you were.`)),
+          ? `${cap(est.text)} of your time for the choices you made.`
+          : `${cap(est.text)} of your time for a simple website. Your choices on the next screen can add to it.`),
+        est.wait ? para(`${cap(est.wait)}.`) : null,
+        para('You can stop at any time — ShipKit remembers where you were.')),
 
-      callout('money', 'About money', para('Most of this is free. ' + MONEY_RULE)),
+      callout('money', 'About money', para(`Most of this is free. ${MONEY_RULE}`)),
 
       details('Words you’ll see', { open: false }, glossary),
     );

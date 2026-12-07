@@ -118,7 +118,7 @@ code, pre { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 
 /* Narrow window: step list collapses into one line "Step 5 of 9 · GitHub ▾". */
 @media (max-width: 860px) {
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: 1fr; align-content: start; }
   .sidebar {
     position: sticky; top: 0; z-index: 20; height: auto; overflow: visible;
     padding: 8px 14px; border-right: 0; border-bottom: 1px solid var(--line); gap: 0;
@@ -382,14 +382,9 @@ code, pre { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 .sk-job details { margin-top: 10px; }
 #later-link { font-weight: 500; }
 
-.time-box { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; }
-.time-box h3 { margin-top: 0; }
-.time-box p { margin-bottom: 4px; }
-
 .owner-text { border: 1.5px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; background: var(--accent-soft); }
 .owner-text-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
 .owner-text-body { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 15px; margin: 0; }
-.wait-item h4 { margin: 12px 0 0; font-size: 17px; }
 
 .mac-expect { border: 1px solid var(--info-line); background: var(--info-soft); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 14px; }
 .mac-expect .sk-steps { margin-bottom: 0; }
@@ -406,3 +401,12 @@ code, pre { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 .result-list.untouched li { background: var(--ok-soft); }
 .next-step { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
 .finish-close { margin-top: 18px; }
+
+/* ---------- round 4 fixes ---------- */
+.time-main, .time-wait { display: block; }
+.time-wait { font-size: 13px; margin-top: 2px; }
+.later-saved { background: var(--amber-soft); border-color: var(--amber-line); }
+.sk-browser-line .sk-browser-note { font-size: 14px; }
+.finish-help { margin-top: 14px; }
+.finish-help .sk-btn-link { font-size: inherit; }
+.sk-details h4 { margin: 4px 0 6px; font-size: 17px; }

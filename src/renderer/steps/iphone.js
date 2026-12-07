@@ -10,9 +10,10 @@
 // Parts show one at a time and fold to a one-line "✓" when done:
 //   Part 1 (now, no need to wait for Apple): Expo + Xcode.  Part 2: the Apple key, once they have access.
 import { h, para, term, callout, choice, textField, button, jobPanel, externalLink, copyButton } from '../ui.js';
-import { st, isVerified, counter, part, helperBlock, terminalLine, asyncButton, checkNow, autoCheck, pickP8, loginDone } from './_shared.js';
+import { ownerMessage, OWNER_PATH } from '../copy.js';
+import { st, isVerified, counter, part, helperBlock, terminalLine, asyncButton, checkNow, autoCheck, pickP8, loginDone, lastCheck, forgetCheck, mini } from './_shared.js';
 
-const ui = { teamErr: '', issuerErr: '', replaceIssuer: false, keyMsg: null, showKeySteps: false, editTeam: false, keyNow: false };
+const ui = { teamErr: '', issuerErr: '', replaceIssuer: false, keyMsg: null, showKeySteps: false, editTeam: false, keyNow: false, saving: false, flipping: false, appleTries: 0 };
 
 const isExpo = (view) => ((st(view).plans || {}).iosPath) !== 'native';
 const apple = (view) => st(view).apple || {};
@@ -23,10 +24,30 @@ const viaTeam = (ap) => group(ap) === 'other' || (group(ap) === 'company' && ap.
 const expoOn = (view) => loginDone(view, 'expo', ['login-expo'], 'username');
 const part1Done = (view) => isVerified(view, 'xcode') && (!isExpo(view) || expoOn(view));
 
-// VERIFY click path: App Store Connect → Users and Access → (+) Admin; Integrations → Team Keys → Request Access.
-const OWNER_MESSAGE = 'Hi! To set up our iPhone app, could you please do two things in App Store Connect (appstoreconnect.apple.com)? '
-  + '1) Users and Access → add me with the Admin role. '
-  + '2) Users and Access → Integrations → Team Keys → click "Request Access" and accept. Only the Account Holder can do this, and only once. Thanks!';
+// The one "Text this to the owner" message and D-U-N-S figure, shared with the waits step (copy.js).
+const ownerText = (view) => ownerMessage(view);
+const dunsWait = () => OWNER_PATH.dunsWait; // VERIFY
+
+// The apple check's "you're not on the team / not approved yet" line (same wording as main's
+// APPLE_WAIT), from the last real check this session. Null when there is none.
+const APPLE_WAIT = /Apple hasn't finished approving|owner hasn't added you to their Apple team|company's Apple account isn't ready yet/;
+function appleWait() {
+  const r = lastCheck('apple');
+  if (!r || r.ok) return null;
+  const it = (r.items || []).find((i) => i.status === 'bad' && (i.waiting === true || APPLE_WAIT.test(i.text || '')));
+  if (!it) return null;
+  const why = String(it.text || '').replace(/^App Store Connect:\s*/, '');
+  return why.charAt(0).toUpperCase() + why.slice(1) + (/[.!?]$/.test(why) ? '' : '.');
+}
+
+// A text field with a visible Save button next to it (Return and leaving the field save too).
+function withSave(field, save) {
+  const input = field.querySelector('input');
+  const row = h('div', { class: 'sk-row' });
+  input.replaceWith(row);
+  row.append(input, button('Save', () => save(input.value), { kind: 'secondary' }));
+  return field;
+}
 
 function textBox(label, text) {
   return h('div', { class: 'sk-textbox' },
@@ -55,7 +76,8 @@ function expoBlock(ctx, view) {
     jobPanel({
       key: 'login-expo',
       start: (opts) => ctx.call('login.start', { service: 'expo', ...(opts || {}) }),
-      labels: { start: 'Connect Expo', running: 'Waiting for you to approve in your browser…', done: 'Expo is connected', failed: 'Expo didn\'t connect', site: 'Expo', retry: 'Connect Expo' },
+      labels: { start: 'Connect Expo', running: 'Waiting for you to approve in your browser…', done: 'Expo is connected', failed: 'Expo didn\'t connect', site: 'Expo', retry: 'Connect Expo',
+        causes: 'the Expo page was closed before you approved, you aren\'t signed in to Expo in that browser, or the internet dropped' },
       bigCode: false,
       onDone: async () => { await ctx.refresh(); ctx.rerender(); },
     }),
@@ -92,7 +114,8 @@ function part1(ctx, view, expo) {
 // ---------- Part 2: Apple ----------
 function accessQuestion(ctx, ap) {
   const g = group(ap);
-  const patch = async (p) => { await ctx.patch({ apple: p }); ctx.rerender(); };
+  // A fresh answer means a fresh check: forget the old "not on the team yet" result.
+  const patch = async (p) => { forgetCheck('apple'); ui.appleTries += 1; await ctx.patch({ apple: p }); ctx.rerender(); };
   if (g === 'other') {
     return choice({
       name: 'apple-invited', label: 'Has the owner added you to their Apple team as Admin?',
@@ -127,24 +150,38 @@ function accessQuestion(ctx, ap) {
   });
 }
 
-function waitingNote(ctx, ap) {
+function waitingNote(ctx, view, ap) {
   const g = group(ap);
-  const meanwhile = para('Do Part 1 meanwhile. You can close ShipKit — when you open it again, it brings you back here.');
+  const meanwhile = part1Done(view)
+    ? para('You can close ShipKit — when you open it again, it brings you back here.')
+    : para('Do Part 1 meanwhile. You can close ShipKit — when you open it again, it brings you back here.');
   if (g === 'other') {
     return callout('pending', 'Waiting for the owner.',
-      para('The owner signs the business up with Apple ($99 a year; a business first needs a free D-U-N-S number, which can take several days). Then they add you to their team, and you accept Apple\'s email invitation.'), // VERIFY
-      textBox('Text this to the owner', OWNER_MESSAGE),
+      para(`The owner signs the business up with Apple ($99 a year; a business first needs a free D-U-N-S number, which can take ${dunsWait()}). Then they add you to their team, and you accept Apple's email invitation.`), // VERIFY
+      textBox('Text this to the owner', ownerText(view)),
       meanwhile);
   }
   if (g === 'company') {
     return callout('pending', 'Waiting for Apple to approve the company.',
-      para('Apple needs the company\'s free D-U-N-S number first, which can take several days, then usually up to 2 days to approve.'), // VERIFY
-      textBox('If someone else at the company signed it up, text them this', OWNER_MESSAGE),
+      para(`Apple needs the company's free D-U-N-S number first, which can take ${dunsWait()}, then usually up to 2 days to approve.`), // VERIFY
+      textBox('If someone else at the company signed it up, text them this', ownerText(view)),
       meanwhile);
   }
   return callout('pending', 'Waiting for Apple (usually up to 2 days).', // VERIFY
     meanwhile,
     h('p', null, 'Haven\'t started Apple\'s sign-up yet? ', button('Start it now', () => ctx.goto('waits'), { kind: 'link' })));
+}
+
+// Amber: the real apple check says they aren't on the team / approved yet. The reason sits inside.
+function notYetBox(ap, why) {
+  const g = group(ap);
+  const title = g === 'other' ? 'Apple says you\'re not on the team yet'
+    : g === 'company' ? 'Apple says the company\'s account isn\'t ready yet'
+      : 'Apple says your account isn\'t approved yet';
+  const next = g === 'other' ? 'When you\'ve accepted the owner\'s email invitation from Apple, answer Yes below again.'
+    : g === 'company' ? 'When Apple has approved the company, or you\'ve accepted an invitation to its team, answer below again.'
+      : 'When Apple\'s welcome email arrives, answer Yes below again.';
+  return callout('attention', title, para(why), para(next));
 }
 
 function accessLine(ap) {
@@ -159,25 +196,26 @@ function teamBlock(ctx, ap) {
   const typeWord = (t) => (t === 'COMPANY_OR_ORGANIZATION' ? 'Organization' : 'Individual');
   const saved = !!ap.teamId && !!ap.teamType;
   if (saved && !ui.editTeam) {
-    return doneLine(`Team ID ${ap.teamId}, enrolled as ${ap.teamType === 'COMPANY_OR_ORGANIZATION' ? 'an organization' : 'an individual'}.`,
-      () => { ui.editTeam = true; ctx.rerender(); }, 'Change');
+    return h('p', { class: 'sk-done-line' }, 'Team ID ', h('b', null, ap.teamId), ' ', h('span', { class: 'sk-saved' }, 'Saved ✓'),
+      ` — enrolled as ${ap.teamType === 'COMPANY_OR_ORGANIZATION' ? 'an organization' : 'an individual'}. `,
+      button('Change', () => { ui.editTeam = true; ctx.rerender(); }, { kind: 'link' }));
   }
+  const save = async (v) => {
+    if (ui.saving) return; // leaving the field and clicking Save fire together: save once
+    const id = String(v || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{10}$/.test(id)) { ui.teamErr = 'A Team ID is exactly 10 letters and numbers, like A1B2C3D4E5.'; ctx.rerender(); return; }
+    ui.teamErr = '';
+    ui.saving = true;
+    try { await ctx.call('apple.setIds', { teamId: id, teamType: ap.teamType || defType }); ui.editTeam = false; } catch (e) { ui.teamErr = e.message; } finally { ui.saving = false; }
+    await ctx.refresh(); ctx.rerender();
+  };
   return h('div', { class: 'sk-sub' },
     h('h4', { class: 'sk-subhead' }, 'Your Team ID'),
     n.list([
       h('span', null, 'Open ', externalLink('developer.apple.com/account', 'https://developer.apple.com/account'), org ? ' and sign in. If it asks which team, choose the business.' : ' and sign in.'),
-      'Scroll to **Membership details** and copy the **Team ID** (10 letters and numbers). Paste it below.',
+      'Scroll to **Membership details** and copy the **Team ID** (10 letters and numbers). Paste it below and click **Save**.',
     ]),
-    textField({
-      label: 'Team ID', value: ap.teamId || '', placeholder: 'A1B2C3D4E5',
-      onchange: async (v) => {
-        const id = String(v || '').trim().toUpperCase();
-        if (!/^[A-Z0-9]{10}$/.test(id)) { ui.teamErr = 'A Team ID is exactly 10 letters and numbers, like A1B2C3D4E5.'; ctx.rerender(); return; }
-        ui.teamErr = '';
-        try { await ctx.call('apple.setIds', { teamId: id, teamType: ap.teamType || defType }); ui.editTeam = false; } catch (e) { ui.teamErr = e.message; }
-        await ctx.refresh(); ctx.rerender();
-      },
-    }),
+    withSave(textField({ label: 'Team ID', value: ap.teamId || '', placeholder: 'A1B2C3D4E5', onchange: save }), save),
     ui.teamErr ? callout('warning', ui.teamErr) : '',
     choice({
       name: 'apple-team-type', label: 'The team is enrolled as',
@@ -201,8 +239,17 @@ function keyBlock(ctx, view, ap) {
   const issuerSaved = !!sec.ASC_ISSUER_ID;
   const keySaved = !!ap.keyId && !!sec.ASC_KEY_PATH;
   if (works && !ui.showKeySteps) return doneLine('The Apple key works.', () => { ui.showKeySteps = true; ctx.rerender(); });
-  if (issuerSaved && keySaved && !works) autoCheck(ctx, 'apple', `apple:${ap.keyId}`);
+  if (issuerSaved && keySaved && !works) autoCheck(ctx, 'apple', `apple:${ap.keyId}:${ui.appleTries}`);
   const team = viaTeam(ap);
+  const saveIssuer = async (v) => {
+    if (ui.saving) return;
+    const id = String(v || '').trim().toLowerCase();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { ui.issuerErr = 'That doesn\'t look like an Issuer ID. It looks like 57246542-96fe-1a63-e053-0824d011072a — use the Copy button next to it.'; ctx.rerender(); return; }
+    ui.issuerErr = '';
+    ui.saving = true;
+    try { await ctx.call('apple.setIds', { issuerId: id }); ui.replaceIssuer = false; } catch (e) { ui.issuerErr = e.message; } finally { ui.saving = false; }
+    await ctx.refresh(); ctx.rerender();
+  };
   return h('div', { class: 'sk-sub' },
     h('h4', { class: 'sk-subhead' }, 'A key that lets Claude upload your app'),
     h('p', null, 'An ', term('API key'),
@@ -214,22 +261,16 @@ function keyBlock(ctx, view, ap) {
         : 'Make sure **Team Keys** is selected. If you see **Request Access**, click it and accept (one time only).',
       'Click **Generate API Key** (or **+**). Name: **Claude Code**. Access: **App Manager**. Click **Generate**.',
       'Click **Download** next to the new key. **Apple lets you download it only once.** A file like AuthKey_ABC123XYZ9.p8 lands in your Downloads folder.',
-      'Above the list of keys, find **Issuer ID** and click **Copy**. Paste it below.',
+      'Above the list of keys, find **Issuer ID** and click **Copy**. Paste it below and click **Save**.',
     ]),
-    team ? h('details', { class: 'sk-mini' }, h('summary', null, 'The message for the owner, to copy and text them'), textBox('Text this to the owner', OWNER_MESSAGE)) : '',
+    team ? mini('iphone-owner-message', 'The message for the owner, to copy and text them', textBox('Text this to the owner', ownerText(view))) : '',
     issuerSaved && !ui.replaceIssuer
-      ? h('p', null, 'Issuer ID: saved ✓ ', button('Replace', () => { ui.replaceIssuer = true; ctx.rerender(); }, { kind: 'link' }))
-      : textField({
+      ? h('p', null, 'Issuer ID: ', h('span', { class: 'sk-saved' }, 'Saved ✓'), ' ', button('Replace', () => { ui.replaceIssuer = true; ctx.rerender(); }, { kind: 'link' }))
+      : withSave(textField({
         label: 'Issuer ID', value: '', placeholder: '57246542-96fe-1a63-e053-0824d011072a',
         hint: 'Copy it from the Team Keys page, not from Individual Keys.',
-        onchange: async (v) => {
-          const id = String(v || '').trim().toLowerCase();
-          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { ui.issuerErr = 'That doesn\'t look like an Issuer ID. It looks like 57246542-96fe-1a63-e053-0824d011072a — use the Copy button next to it.'; ctx.rerender(); return; }
-          ui.issuerErr = '';
-          try { await ctx.call('apple.setIds', { issuerId: id }); ui.replaceIssuer = false; } catch (e) { ui.issuerErr = e.message; }
-          await ctx.refresh(); ctx.rerender();
-        },
-      }),
+        onchange: saveIssuer,
+      }), saveIssuer),
     ui.issuerErr ? callout('warning', ui.issuerErr) : '',
     h('p', null, h('b', null, 'The key file: '), keySaved ? `saved ✓ (key ${ap.keyId}). ` : 'click the button, open Downloads, and pick the AuthKey_….p8 file. ShipKit moves it into a private folder on this Mac. (If your Mac asks whether ShipKit can open Downloads, click Allow.)'),
     asyncButton(keySaved ? 'Choose a different key file' : 'Choose the key file…', async () => {
@@ -242,9 +283,18 @@ function keyBlock(ctx, view, ap) {
 }
 
 function part2(ctx, view, ap) {
-  const access = hasAccess(ap);
   const title = 'Part 2 — Connect your Apple account';
-  if (!access) return part(title, false, accessQuestion(ctx, ap), (ap.approved === false || ap.invited === false) ? waitingNote(ctx, ap) : '');
+  // The real check says they aren't on the team / approved yet: ask the question again
+  // (never leave "✓ You're on the team" above it).
+  const why = appleWait();
+  if (why && hasAccess(ap) && !ui.flipping) {
+    ui.flipping = true;
+    ctx.patch({ apple: { approved: null, invited: null } }).catch(() => {}).finally(() => { ui.flipping = false; ctx.rerender(); });
+  }
+  if (!hasAccess(ap) || why) {
+    return part(title, false, why ? notYetBox(ap, why) : '', accessQuestion(ctx, ap),
+      (ap.approved === false || ap.invited === false) ? waitingNote(ctx, view, ap) : '');
+  }
   const works = isVerified(view, 'apple');
   const kids = [doneLine(accessLine(ap), async () => { await ctx.patch({ apple: { approved: null, invited: null } }); ctx.rerender(); }, 'Change')];
   if (!part1Done(view) && !ui.keyNow && !works) {

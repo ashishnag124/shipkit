@@ -48,19 +48,14 @@ function selfEnroll(owner) {
 }
 
 // The owner enrolls the business; this person sends them one message.
+// The owner's steps are shown once, in the message itself (copy.js ownerMessage, shared with
+// the iPhone step); above it, one line says what it amounts to.
 function ownerEnroll(ctx, s, owner) {
   const biz = owner === 'company' ? 'the company' : 'the business owner';
-  const msg = ownerMessage(s.name, owner);
+  const msg = ownerMessage(ctx.view);
   return [
     callout('info', owner === 'company' ? 'The company signs up, not you' : 'The owner should sign up, not you',
-      para(`The app will be listed under ${owner === 'company' ? 'the company’s' : 'the business’s'} name, so ${biz} enrolls with Apple and pays the ${OWNER_PATH.fee}. Then they add you to their team, and you do the rest from ShipKit.`)), // VERIFY fee
-    h('h4', null, `What ${biz} needs to do`),
-    steps([
-      h('span', null, 'Enroll the business in the Apple Developer Program ', h('b', null, 'as an organization'), ` (${OWNER_PATH.fee}).`),
-      h('span', null, 'Apple asks for the business’s ', term(...GLOSSARY.duns), `. Getting one can take ${OWNER_PATH.dunsWait}.`),
-      h('span', null, 'Once Apple approves it, add ', h('b', null, s.name || 'you'), ' as an ', h('b', null, 'Admin'), ' in App Store Connect → Users and Access.'),
-      'Approve API access if Apple asks (Users and Access → Integrations → Request Access).',
-    ]),
+      para(`The app will be listed under ${owner === 'company' ? 'the company’s' : 'the business’s'} name, so ${biz} signs up with Apple (${OWNER_PATH.fee}, with a free `, term(...GLOSSARY.duns), ') and then adds you to their team. Send them the message below — it has every step.')), // VERIFY fee
     h('div', { class: 'owner-text' },
       h('div', { class: 'owner-text-head' }, h('strong', null, 'Text this to the owner'), copyButton(msg, 'Copy message')),
       h('pre', { class: 'owner-text-body' }, msg)),

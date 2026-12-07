@@ -33,7 +33,7 @@ test('fresh Mac: one job installs everything in order, waiting on Apple and Home
   assert.equal(v.waitingOn, null);
   const waits = new Set(seen.map((s) => s.waitingOn).filter(Boolean));
   assert.deepEqual([...waits], [WAITING.clt, WAITING.homebrew]);
-  assert.match(WAITING.clt, /Install \(not Get Xcode\), then Agree/);
+  assert.match(WAITING.clt, /Install \(not Get Xcode\), then Agree\. Already clicked\? It’s downloading now — this can take 10 minutes or more\.$/);
   const total = 4 + 7;
   assert.deepEqual(v.progress, { done: total, total, label: 'All set' });
   const labels = seen.map((s) => s.progress?.label).filter(Boolean);
@@ -46,6 +46,20 @@ test('fresh Mac: one job installs everything in order, waiting on Apple and Home
   for (let i = 1; i < dones.length; i++) assert.ok(dones[i] >= dones[i - 1], dones.join(','));
   for (const id of ['clt', 'homebrew', 'git', 'gh', 'node', 'python3', 'uv', 'jq', 'wrangler', 'claude']) assert.ok(mock.world().installed.has(id), id);
   assert.equal((await api.call('mac.status')).homebrewNeedsTerminal, false);
+});
+
+test('mock mac.status: shellenv is not ready before Homebrew, nor before its lines are written', async () => {
+  const { api } = setup();
+  assert.deepEqual((await api.call('mac.status')).items.shellenv, { state: 'missing', detail: 'needs Homebrew first' });
+  await api.call('mac.start', { action: 'homebrew' });
+  let st;
+  for (let i = 0; i < 500 && (st = (await api.call('mac.status')).items).homebrew.state !== 'ok'; i++) await tick();
+  assert.equal(st.shellenv.state, 'missing');
+  await api.call('mac.start', { action: 'shellenv' });
+  for (let i = 0; i < 500 && (await api.call('job.get', { key: 'mac-shellenv' })).state === 'running'; i++) await tick();
+  assert.equal((await api.call('mac.status')).items.shellenv.state, 'ok');
+  const happy = setup({ scenario: 'happy' }).api;
+  assert.equal((await happy.call('mac.status')).items.shellenv.state, 'ok');
 });
 
 test('parts already done are skipped (nothing runs on a ready Mac)', async () => {

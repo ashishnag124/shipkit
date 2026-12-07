@@ -7,50 +7,51 @@
 // The shell's Continue runs check_setup.sh domain. For "keep" that check passes only
 // when the domain name is saved and the choice is "left as it is" — nothing else to verify.
 import { h, para, term, callout, choice, textField, secretField, button, externalLink } from '../ui.js';
-import { st, isVerified, rich, counter, part, asyncButton, problem } from './_shared.js';
+import { st, isVerified, rich, counter, part, asyncButton, problem, mini } from './_shared.js';
 
 const DOMAIN_RE = /^(?=.{1,253}$)(?!-)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/i;
 const cleanDomain = (v) => String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
 
-// Registrar click paths. Taken from legacy references/domain-dns.md and the round-2
-// window, with GoDaddy's "Domain Portfolio" wording from HANDOFF §5. Re-verify.
+// Registrar click paths, one action per numbered line. Taken from legacy
+// references/domain-dns.md and the round-2 window, with GoDaddy's "Domain Portfolio" wording
+// from HANDOFF §5. VERIFY each against the live sites.
 //   open: get to the domain's settings; dnssec: where DNSSEC is; ns: get to the nameserver
 //   boxes; save: what to click once both nameservers are pasted in.
 const REG = {
   GoDaddy: {
     site: ['godaddy.com', 'https://www.godaddy.com'],
-    open: (d) => `Sign in and go to **Domain Portfolio**. Click **${d}**, then **DNS**.`,
+    open: (d) => ['Sign in and go to **Domain Portfolio**.', `Click **${d}**, then **DNS**.`],
     dnssec: 'On that DNS page, look for **DNSSEC**. If it\'s on, turn it off.',
-    ns: 'On the same DNS page, open **Nameservers** → **Change Nameservers** → choose **I\'ll use my own nameservers**.',
-    save: 'Click **Save**. GoDaddy shows a warning: click **Continue**. It may email you a verification code — type it in.',
+    ns: ['On the same DNS page, open **Nameservers** → **Change Nameservers**.', 'Choose **I\'ll use my own nameservers**.'],
+    save: ['Click **Save**.', 'GoDaddy shows a warning: click **Continue**.', 'If GoDaddy emails you a verification code, type it in.'],
   },
   Squarespace: {
     site: ['account.squarespace.com/domains', 'https://account.squarespace.com/domains'],
-    open: (d) => `Sign in and click **${d}**.`,
+    open: (d) => [`Sign in and click **${d}**.`],
     dnssec: 'On the domain\'s page, look for **DNSSEC**. If it\'s on, turn it off.',
-    ns: 'Click **DNS** → **Domain Nameservers** → **Use Custom Nameservers**.',
-    save: 'Click **Save**.',
+    ns: ['Click **DNS** → **Domain Nameservers**.', 'Choose **Use Custom Nameservers**.'],
+    save: ['Click **Save**.'],
   },
   Namecheap: {
     site: ['namecheap.com', 'https://www.namecheap.com'],
-    open: (d) => `Sign in, go to **Domain List**, and click **Manage** next to **${d}**.`,
+    open: (d) => ['Sign in and go to **Domain List**.', `Click **Manage** next to **${d}**.`],
     dnssec: 'Open the **Advanced DNS** tab. If **DNSSEC** is on, switch it off.',
-    ns: 'Go back to **Domain List** → **Manage**, find **Nameservers**, and choose **Custom DNS**.',
-    save: 'Click the green check mark.',
+    ns: ['Go back to **Domain List** → **Manage**.', 'Find **Nameservers** and choose **Custom DNS**.'],
+    save: ['Click the green check mark.'],
   },
   Porkbun: {
     site: ['porkbun.com', 'https://porkbun.com'],
-    open: (d) => `Sign in, go to **Domain Management**, and open **Details** for **${d}**.`,
+    open: (d) => ['Sign in and go to **Domain Management**.', `Open **Details** for **${d}**.`],
     dnssec: 'In that panel, find **DNSSEC**. If any records are listed there, remove them.',
-    ns: 'In the same panel, find **Authoritative Nameservers** → **Edit**, and delete what\'s there.',
-    save: 'Click **Submit**.',
+    ns: ['In the same panel, find **Authoritative Nameservers** → **Edit**.', 'Delete what\'s there.'],
+    save: ['Click **Submit**.'],
   },
   Other: {
     site: null,
-    open: (d) => `Sign in where you bought **${d}** and open that domain's settings.`,
+    open: (d) => [`Sign in where you bought **${d}** and open that domain's settings.`],
     dnssec: 'Look for **DNSSEC**. If it\'s on, turn it off.',
-    ns: 'Look for **Nameservers** (sometimes under **DNS settings**) and choose **custom** nameservers.',
-    save: 'Save.',
+    ns: ['Look for **Nameservers** (sometimes under **DNS settings**).', 'Choose **custom** nameservers.'],
+    save: ['Save.'],
   },
 };
 const REG_NAMES = ['GoDaddy', 'Squarespace', 'Namecheap', 'Porkbun', 'Other'];
@@ -65,6 +66,7 @@ const ui = {
   zone: new Map(), // domain → { busy } | { error } — the automatic Zone ID lookup
   nameErr: '',
   emailLate: false,
+  nsPressed: new Set(), // domains whose "Check if it's switched" was pressed this session
 };
 
 function pathOf(d) {
@@ -122,21 +124,43 @@ async function runNs(ctx, d) {
 function autoNs(ctx, d) {
   if (!d.name || ui.nsAuto.has(d.name)) return;
   ui.nsAuto.add(d.name);
-  runNs(ctx, d).then(() => ctx.rerender());
+  runNs(ctx, d).then(async () => {
+    // A "waiting" remembered from before, but the registrar's own nameservers are still there: not a wait.
+    if (d.nsCheckedAt && registrarStill(nsState(d))) await ctx.patch({ domain: { nsCheckedAt: null } }).catch(() => {});
+    ctx.rerender();
+  });
 }
 function nsActive(view, d) {
   const r = nsState(d);
   return isVerified(view, 'domain') || !!(r && r.onCloudflare);
 }
-// "Waiting for Cloudflare" shows only after the person has pressed "Check if it's switched"
-// and it wasn't yet (remembered as domain.nsCheckedAt, so it survives reopening). The quiet
-// lookup when the step opens only ever reveals success.
+// The registrar still has its own nameservers (nothing switched yet). Main says so with
+// registrarStill; older mains don't, so fall back to "none of them is Cloudflare's".
+function registrarStill(r) {
+  if (!r || r.error || r.onCloudflare) return false;
+  if (typeof r.registrarStill === 'boolean') return r.registrarStill;
+  const ns = r.nameservers || [];
+  return ns.length > 0 && !ns.some((x) => /\.ns\.cloudflare\.com\.?$/i.test(x));
+}
+function regName(r, d) {
+  return (r && r.registrar) || (d.registrar && !['Other', 'Cloudflare'].includes(d.registrar) ? d.registrar : '');
+}
+
+// "Waiting for Cloudflare" shows only after the person has pressed "Check if it's switched",
+// the registrar's own nameservers are gone and Cloudflare isn't active yet (remembered as
+// domain.nsCheckedAt, so it survives reopening). If the registrar's own nameservers are still
+// there, nothing was switched: say so, point at the steps, and don't treat it as a wait.
+// The quiet lookup when the step opens only ever reveals success.
 function nsCheckBlock(ctx, d) {
   const r = nsState(d);
   let result = '';
   if (r && r.error) result = problem(r);
   else if (r && r.onCloudflare) result = callout('success', `${d.name} is now run by Cloudflare.`);
-  else if (r && d.nsCheckedAt) {
+  else if (r && registrarStill(r) && ui.nsPressed.has(d.name)) {
+    const reg = regName(r, d);
+    result = callout('attention', `Not switched yet — ${reg || 'the company that holds your domain\'s name'} still has its own nameservers.`,
+      para(`If you haven't done the ${reg ? `${reg} ` : ''}steps above, do them now. If you have, it can take up to an hour; you can carry on with the next step meanwhile.`));
+  } else if (r && d.nsCheckedAt && !registrarStill(r)) {
     result = callout('pending',
       h('b', null, 'Not switched yet. Waiting for Cloudflare (usually under an hour, sometimes longer).'),
       h('p', null, 'You don\'t need to keep ShipKit open, and you can carry on with the other steps. When you come back to this step, ShipKit checks again by itself. Cloudflare also emails you when your domain is active.'),
@@ -145,8 +169,13 @@ function nsCheckBlock(ctx, d) {
   return h('div', { class: 'sk-check' },
     asyncButton('Check if it\'s switched', async () => {
       await runNs(ctx, d);
+      ui.nsPressed.add(d.name);
       const now = nsState(d);
-      if (now && !now.error && !now.onCloudflare && !d.nsCheckedAt) await ctx.patch({ domain: { nsCheckedAt: new Date().toISOString() } });
+      if (now && !now.error && !now.onCloudflare) {
+        const still = registrarStill(now);
+        if (!still && !d.nsCheckedAt) await ctx.patch({ domain: { nsCheckedAt: new Date().toISOString() } });
+        if (still && d.nsCheckedAt) await ctx.patch({ domain: { nsCheckedAt: null } }); // not a wait after all
+      }
       ctx.rerender();
     }, { kind: 'primary', busyLabel: 'Checking…' }),
     result);
@@ -164,16 +193,15 @@ function addToCloudflareSteps(d) {
 
 function switchSteps(d) {
   const reg = REG[d.registrar] || REG.Other;
-  const open = reg.site
-    ? h('span', null, 'In a new browser tab, open ', externalLink(reg.site[0], reg.site[1]), '. ', rich(reg.open(d.name)))
-    : rich(reg.open(d.name));
   return [
-    open,
+    ...(reg.site ? [h('span', null, 'In a new browser tab, open ', externalLink(reg.site[0], reg.site[1]), '.')] : []),
+    ...reg.open(d.name),
     // VERIFY: "about an hour" after turning DNSSEC off (depends on the old DS record's TTL at the registry).
-    h('span', null, h('b', null, 'Turn off ', term('DNSSEC'), ' first. '), rich(reg.dnssec), ' If it was on and you just turned it off, wait about an hour before the next step (ShipKit will keep your place).'),
-    h('span', null, rich('**Change the nameservers.** '), rich(reg.ns), ' ',
-      rich('Then copy them across: in the Cloudflare tab, click **Copy** next to the first nameserver and paste it into the first box; do the same for the second. '),
-      rich(reg.save)),
+    h('span', null, rich(reg.dnssec), ' (', term('DNSSEC'), ' must be off first. If you just turned it off, wait about an hour before the next line — ShipKit keeps your place.)'),
+    ...reg.ns,
+    'In the Cloudflare tab, click **Copy** next to the first nameserver. Paste it into the first box.',
+    'Do the same for the second nameserver.',
+    ...reg.save,
     'Come back to ShipKit and click **Check if it\'s switched** below.',
   ];
 }
@@ -315,7 +343,7 @@ function renderEmpty(ctx, view, d, n) {
     return out;
   }
   const godaddyTip = d.registrar === 'GoDaddy'
-    ? h('details', { class: 'sk-mini' }, h('summary', null, 'Cloudflare listed records that point to GoDaddy?'),
+    ? mini('domain-godaddy-records', 'Cloudflare listed records that point to GoDaddy?',
       para('GoDaddy adds two placeholder records to unused domains (one for the domain itself and one for www) that only show its "parked domain" page. You can delete both in Cloudflare\'s list.'))
     : '';
   const regName = d.registrar && !['Other', 'Cloudflare'].includes(d.registrar) ? d.registrar : 'the company that holds your domain\'s name';
@@ -481,15 +509,18 @@ export default {
     return !!d.situation && d.situation !== 'none';
   },
   service: 'domain',
+  // Don't-touch path: nothing of theirs is checked or changed, so a plain Continue.
+  continueLabel(view) { return pathOf(st(view).domain || {}) === 'keep' ? 'Continue →' : null; },
   minutes(view) {
     const d = st(view).domain || {};
     if (isVerified(view, 'domain')) return 0;
     return { keep: 1, cloudflare: 5, buy: 10, 'elsewhere-empty': 20, move: 40 }[pathOf(d)] || 10;
   },
-  // Only once they have pressed "Check if it's switched": before that, the nameserver change is theirs to do.
+  // Only once they have pressed "Check if it's switched" and the registrar's own nameservers
+  // were gone: before that, the nameserver change is theirs to do.
   waitingFor(view) {
     const d = st(view).domain || {};
-    return ['elsewhere-empty', 'move'].includes(pathOf(d)) && d.name && d.nsCheckedAt ? `Cloudflare to take over ${d.name}` : null;
+    return ['elsewhere-empty', 'move'].includes(pathOf(d)) && d.name && d.nsCheckedAt && d.nsRegistrarStill !== true ? `Cloudflare to take over ${d.name}` : null;
   },
   // Ready once the person has done everything this path asks of them; the shell then runs
   // the real domain check. keep: the name is saved (nothing else to do). Others: the DNS

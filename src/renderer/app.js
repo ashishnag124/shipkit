@@ -2,8 +2,8 @@
 // Steps build their own bodies; only the shell marks a step done (after its check passes),
 // pending ("Finish this later"), scrolls, resumes, and handles lost connections.
 import { call, onConnection, isOnline } from './api.js';
-import { h, configure, button, callout, checkList, para, details, diagnosticsButton } from './ui.js';
-import { GLOSSARY, GLOSSARY_ORDER, CONNECTION_LOST, UNEXPECTED, HELPER_NOTE, formatMinutes } from './copy.js';
+import { h, configure, button, callout, checkList, para, details, diagnosticsButton, newVisit } from './ui.js';
+import { GLOSSARY, GLOSSARY_ORDER, CONNECTION_LOST, UNEXPECTED, HELPER_NOTE, LATER_SAVED, formatMinutes, isOwnerPath } from './copy.js';
 import welcome from './steps/welcome.js';
 import plans from './steps/plans.js';
 import waits from './steps/waits.js';
@@ -25,8 +25,9 @@ let currentId = null;     // step on screen
 let result = null;        // { stepId, kind: 'checking'|'fail'|'passed'|'reason'|'error'|'finished', items, message, canLater }
 let inlineReason = null;  // { stepId, message } for steps that show their own gate message next to the field
 const readySeen = {};     // stepId → last ready(view) seen while that step was on screen
-let banner = null;        // welcome-back text
+let banner = null;        // welcome-back text, or { later: true, text } after "Finish this later"
 let navOpen = false;
+let arrivedAt = 0;        // when the step on screen was opened (for not scrolling away from its heading)
 const inflight = new Set(); // state.patch calls not yet finished
 
 // ---------- helpers over the view ----------
@@ -37,6 +38,8 @@ const level = () => (state().level === 'comfortable' ? 'comfortable' : 'new');
 const statusOf = (id) => (state().status || {})[id];
 const isDone = (id) => statusOf(id) === 'done';
 const isPending = (id) => ['pending', 'skipped'].includes(statusOf(id));
+// 'recheck' = a later check failed a step that had been done. Not done; not the person's choice.
+const isRecheck = (id) => statusOf(id) === 'recheck';
 const applicable = () => STEPS.filter((s) => safe(() => (s.applies ? s.applies(view) : true), true));
 const current = () => applicable().find((s) => s.id === currentId) || applicable()[0];
 // ready(view) false = the person hasn't done the step's own action yet (e.g. not connected).
@@ -51,13 +54,31 @@ function servicesFor(step) {
   return Array.isArray(s) ? s.filter(Boolean) : [s];
 }
 
-// One time estimate, used everywhere: minutes over applicable steps that aren't done.
+// One time estimate, used everywhere: minutes of the person's own time over applicable steps
+// that aren't done. Waiting on someone else is never counted in those minutes: `wait` says it
+// separately ("plus waiting on Apple, which can take days — …"), or is '' when nothing waits.
 export function estimate(v = view) {
   const list = STEPS.filter((s) => safe(() => (s.applies ? s.applies(v) : true), true));
   const mins = (s) => Number(safe(() => (s.minutes ? s.minutes(v) : 0), 0)) || 0;
   const total = list.reduce((a, s) => a + mins(s), 0);
-  const left = list.filter((s) => (((v && v.state && v.state.status) || {})[s.id]) !== 'done').reduce((a, s) => a + mins(s), 0);
-  return { total, left, text: left > 0 ? formatMinutes(left) : 'nothing' };
+  const status = (v && v.state && v.state.status) || {};
+  const left = list.filter((s) => status[s.id] !== 'done').reduce((a, s) => a + mins(s), 0);
+  return { total, left, text: left > 0 ? formatMinutes(left) : 'nothing', wait: safe(() => waitText(v, list.map((s) => s.id)), '') };
+}
+
+function waitText(v, ids) {
+  const s = (v && v.state) || {};
+  const status = s.status || {}, p = s.plans || {}, d = s.domain || {}, owner = (s.apple || {}).owner;
+  const who = [];
+  let weeks = false;
+  if (ids.includes('iphone') && p.ios === 'now' && status.iphone !== 'done') {
+    if (isOwnerPath(owner)) { who.push('the owner', 'Apple'); weeks = true; } else who.push('Apple');
+  }
+  const moves = d.situation === 'elsewhere-empty' || (d.situation === 'elsewhere-live' && d.dnsPlan === 'cloudflare');
+  if (ids.includes('domain') && moves && status.domain !== 'done') who.push('Cloudflare');
+  if (!who.length) return '';
+  const names = who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`;
+  return `plus waiting on ${names}, which can take ${weeks ? 'a couple of weeks' : 'days'} — you can finish everything else meanwhile`;
 }
 
 // ---------- calls ----------
@@ -108,7 +129,14 @@ function afterViewChange() {
   document.body.classList.toggle('level-comfortable', level() === 'comfortable');
   renderNav();
   renderTime();
+  if (result && result.kind === 'reason') renderResult(false); // drops "One more thing" once answered
   watchReady();
+}
+
+// A "One more thing — please answer…" box only while that answer is still missing.
+function reasonStillApplies(step, r) {
+  const gate = safe(() => (step.canContinue ? step.canContinue(view) : true), true);
+  return gate !== true && (typeof gate === 'string' ? gate : 'Please finish this step first.') === r.message;
 }
 
 // When the step on screen becomes ready (e.g. the login job finished), run its check once by
@@ -130,8 +158,12 @@ function watchReady() {
 
 function renderTime() {
   const e = estimate();
-  const text = e.left > 0 ? `About ${e.text.replace(/^about /, '')} of clicking left` : 'All steps checked';
-  for (const id of ['time-left', 'time-left-side']) { const el = $(id); if (el) el.textContent = text; }
+  const text = e.left > 0 ? `About ${e.text.replace(/^about /, '')} of your time left` : 'All steps checked';
+  const wait = e.left > 0 && e.wait ? `${e.wait.charAt(0).toUpperCase()}${e.wait.slice(1)}.` : '';
+  for (const id of ['time-left', 'time-left-side']) {
+    const el = $(id);
+    if (el) el.replaceChildren(h('span', { class: 'time-main' }, text), wait ? h('span', { class: 'time-wait' }, wait) : '');
+  }
 }
 
 function renderNav() {
@@ -140,8 +172,8 @@ function renderNav() {
   const idx = Math.max(0, list.indexOf(cur));
   const offline = !isOnline();
   $('step-list').replaceChildren(...list.map((s, i) => {
-    const st = isDone(s.id) ? 'done' : isPending(s.id) ? 'pending' : '';
-    const label = st === 'done' ? 'done' : st === 'pending' ? 'not finished yet' : '';
+    const st = isDone(s.id) ? 'done' : isPending(s.id) || isRecheck(s.id) ? 'pending' : '';
+    const label = st === 'done' ? 'done' : isRecheck(s.id) ? 'needs checking again' : st === 'pending' ? 'not finished yet' : '';
     return h('li', null, h('button', {
       type: 'button', class: ['nav-item', s.id === cur.id && 'is-current'],
       'aria-current': s.id === cur.id ? 'step' : null, disabled: offline,
@@ -163,8 +195,9 @@ function renderNav() {
 function renderBanner() {
   const host = $('banner');
   if (!banner) { host.replaceChildren(); return; }
-  host.replaceChildren(h('div', { class: 'welcome-back', role: 'status' },
-    h('span', null, banner),
+  const later = typeof banner === 'object';
+  host.replaceChildren(h('div', { class: ['welcome-back', later && 'later-saved'], role: 'status' },
+    h('span', null, later ? banner.text : banner),
     button('Dismiss', () => { banner = null; renderBanner(); }, { kind: 'link' })));
 }
 
@@ -195,14 +228,14 @@ function renderStep(scroll) {
   renderNav();
   renderTime();
 
+  if (scroll === 'top' || scroll === 'heading') arrivedAt = Date.now();
   if (scroll === 'top') {
     window.scrollTo(0, 0);
     $('step-heading').focus({ preventScroll: true });
   } else if (scroll === 'heading') {
-    const head = $('step-heading');
+    // A new step: the top of the page, so the step heading is never under the sticky bar.
     window.scrollTo(0, 0);
-    head.scrollIntoView({ block: 'start' });
-    head.focus({ preventScroll: true });
+    $('step-heading').focus({ preventScroll: true });
   } else {
     window.scrollTo(0, y);
     if (focusId) { const el = document.getElementById(focusId); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
@@ -235,9 +268,22 @@ function renderActions() {
     right = h('button', {
       type: 'button', class: 'sk-btn sk-btn-primary sk-btn-big', id: 'continue-btn', disabled: offline || (mine && mine.kind === 'checking'),
       onclick: () => onContinue(),
-    }, last ? 'Finish' : servicesFor(step).length ? 'Check it & continue →' : 'Continue →');
+    }, last ? 'Finish' : continueLabel(step));
   }
   $('step-actions').replaceChildren(back, h('div', { class: 'sk-row' }, right));
+}
+
+// The Continue button runs the step's check silently when there is one (a pass just moves on),
+// so it is plain "Continue →" unless the step asks for other words (continueLabel).
+function continueLabel(step) {
+  const own = safe(() => (typeof step.continueLabel === 'function' ? step.continueLabel(view) : step.continueLabel), null);
+  return own || 'Continue →';
+}
+
+// "✓ GitHub is connected" / "✓ Welcome is done"; a step may give its own line (doneText).
+function passedTitle(step) {
+  const own = safe(() => (typeof step.doneText === 'function' ? step.doneText(view) : step.doneText), null);
+  return `✓ ${own || `${step.title} is ${step.doneWord || 'done'}`}`;
 }
 
 function laterLink(primary = false) {
@@ -254,6 +300,10 @@ const hasWaitField = (items) => items.some((i) => i && ('waiting' in i || 'wait'
 function renderResult(scrollTo) {
   const host = $('step-result');
   const step = current();
+  if (result && result.stepId === step.id && result.kind === 'reason' && !reasonStillApplies(step, result)) {
+    result = null;
+    renderActions();
+  }
   if (!result || result.stepId !== step.id) { host.replaceChildren(); return; }
   const r = result;
   const again = (primary = true) => h('button', { type: 'button', class: `sk-btn ${primary ? 'sk-btn-primary' : 'sk-btn-secondary'}`, id: 'check-again-btn', disabled: !isOnline(), onclick: () => runCheck(step) }, 'Check again');
@@ -263,7 +313,7 @@ function renderResult(scrollTo) {
       h('span', { class: 'sk-spinner', 'aria-hidden': 'true' }), ' Checking that it really works… this can take up to a minute.');
   } else if (r.kind === 'passed') {
     node = h('div', { class: 'result result-ok', role: 'status' },
-      h('h3', { class: 'result-title' }, `✓ ${step.title}: working`),
+      h('h3', { class: 'result-title' }, passedTitle(step)),
       r.items && r.items.length && r.items.length <= 3 ? checkList(r.items) : null);
   } else if (r.kind === 'fail') {
     const items = r.items || [];
@@ -313,7 +363,7 @@ function go(id) {
   if (!isOnline()) return;
   const list = applicable();
   if (!list.find((s) => s.id === id)) return;
-  if (id !== currentId) { result = null; inlineReason = null; banner = null; renderBanner(); delete readySeen[id]; }
+  if (id !== currentId) { result = null; inlineReason = null; banner = null; renderBanner(); delete readySeen[id]; newVisit(); }
   currentId = id;
   navOpen = false;
   renderStep('heading');
@@ -367,8 +417,11 @@ async function runCheck(step, { auto = false } = {}) {
     if (gate !== true) { renderActions(); return false; }
   }
   const services = servicesFor(step);
+  // A check that starts by itself just after the step opened stays where it is on the page,
+  // so the step heading isn't scrolled away.
+  const quiet = auto && Date.now() - arrivedAt < 2500;
   result = { stepId: step.id, kind: 'checking' };
-  renderResult(true); renderActions();
+  renderResult(!quiet); renderActions();
   let bad = [], ok = true, items = [];
   try {
     for (const service of services) {
@@ -392,7 +445,7 @@ async function runCheck(step, { auto = false } = {}) {
   if (!(await markDone(step))) return false;
   if (auto) {
     result = { stepId: step.id, kind: 'passed', items: items.filter((i) => i.status === 'ok') };
-    renderResult(true); renderActions();
+    renderResult(!quiet); renderActions();
     const btn = $('continue-btn');
     if (btn && !$('step-body').contains(document.activeElement)) btn.focus({ preventScroll: true });
   }
@@ -419,6 +472,8 @@ async function finishLater() {
   result = null;
   const next = nextAfter(step.id);
   if (next) go(next); else renderStep('keep');
+  banner = { later: true, text: LATER_SAVED };
+  renderBanner();
 }
 
 function closeApp() {
@@ -439,6 +494,7 @@ function welcomeBack(step) {
   const returning = applicable().some((s) => st[s.id]);
   if (!returning || step.id === 'welcome') return null;
   const name = state().name ? `, ${state().name}` : '';
+  if (isRecheck(step.id)) return `Welcome back${name} — ${step.title} stopped working since last time. Let’s check it again.`;
   if (isPending(step.id)) {
     const what = waitingOf(step);
     if (what) return `Welcome back${name} — last time you were waiting for ${what}. Let’s see if it’s ready.`;

@@ -35,6 +35,7 @@ const BAD = {
   'dns.snapshot': [{}, { domain: null }],
   'dns.compare': [{ domain: 'example.com' }, { ns: 'a.ns.cloudflare.com' }, { domain: 'example.com', ns: 7 }],
   'claude.allowChecks': [{ x: 1 }],
+  'claude.appStatus': [{ x: 1 }, 'str'],
   'finish.run': [{ x: 1 }],
   'finish.result': [{ x: 1 }],
   'profile.get': [{ x: 1 }],
@@ -78,6 +79,7 @@ test('plain errors from the core pass through', async () => {
   const { api } = mockApi();
   await assert.rejects(api.call('domain.whois', { domain: 'not a domain' }), /Type your domain first/);
   await assert.rejects(api.call('secret.set', { name: 'RESEND_API_KEY', value: 'has space inside' }), /space in the middle/);
+  await assert.rejects(api.call('secret.set', { name: 'RESEND_API_KEY', value: ' ' }), (e) => e.message === lib.EMPTY_SECRET && !/clipboard/.test(e.message));
   await assert.rejects(api.call('state.patch', { patch: { bogus: 1 } }), /Unknown setting/);
 });
 
@@ -247,12 +249,18 @@ test('domain and DNS lookups go through the mock and return the documented shape
   const { api } = mockApi();
   assert.deepEqual(await api.call('domain.whois', { domain: 'Example.com' }), { raw: 'GoDaddy.com, LLC', registrar: 'GoDaddy' });
   const ns = await api.call('domain.nameservers', { domain: 'example.com' });
-  assert.equal(ns.onCloudflare, true);
+  assert.deepEqual(ns, { nameservers: ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'], onCloudflare: true, registrarStill: false, registrar: null });
   const { snapshot } = await api.call('dns.snapshot', { domain: 'example.com' });
   assert.equal(snapshot.records.length, 7);
   const cmp = await api.call('dns.compare', { domain: 'example.com', ns: 'ada.ns.cloudflare.com' });
   assert.equal(cmp.rows.length, 7);
   await assert.rejects(api.call('dns.compare', { domain: 'example.com', ns: 'ns1.evil.example' }), /Cloudflare nameservers/);
+});
+
+test('claude.appStatus: both in happy, no desktop app on a fresh Mac', async () => {
+  assert.deepEqual(await mockApi().api.call('claude.appStatus'), { app: true, cli: true });
+  const fresh = createApi({ mock: createMock({ scenario: 'fresh-mac', delayMs: 1 }) });
+  assert.deepEqual(await fresh.call('claude.appStatus'), { app: false, cli: false });
 });
 
 test('diagnostics.get has app version and check output, never a secret', async () => {

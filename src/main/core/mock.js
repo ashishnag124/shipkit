@@ -20,7 +20,7 @@ const TOOL_ID = { python: 'python3', cocoapods: 'pod', 'eas-cli': 'eas' };
 function startWorld(scenario) {
   return {
     scenario,
-    installed: new Set(scenario === 'fresh-mac' ? [] : ALL_TOOLS),
+    installed: new Set(scenario === 'fresh-mac' ? [] : [...ALL_TOOLS, 'shellenv']),
     loggedIn: new Set(),
     git: { name: '', email: '' },
     opened: [],
@@ -86,7 +86,7 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
       case 'xcode':
         return [{ out: 'xcode started App Store opened: click Get / Install. About an hour.' }, { exit: 0, then: () => later(() => world.installed.add('xcode')) }];
       case 'shellenv':
-        return [{ out: `shellenv ok ${HOME}/.zprofile` }, { exit: 0 }];
+        return [{ out: `shellenv ok ${HOME}/.zprofile` }, done(['shellenv'])];
       case 'claude':
         return [{ out: 'Downloading Claude Code…' }, { out: 'Installing Claude Code…' }, { out: 'claude ok' }, done(['claude'])];
       case 'tools': {
@@ -100,7 +100,8 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
         all.forEach((f, n) => {
           steps.push({ out: `progress ${n} ${all.length} ${f}`, wait: 0 }, { out: `${f} installing` }, { out: `${f} ok`, wait: 0 });
         });
-        steps.push({ out: `progress ${all.length} ${all.length} -`, wait: 0 }, done(all.map((f) => TOOL_ID[f] || f)));
+        // mac_setup.sh tools runs shellenv first.
+        steps.push({ out: `progress ${all.length} ${all.length} -`, wait: 0 }, done([...all.map((f) => TOOL_ID[f] || f), 'shellenv']));
         return steps;
       }
       default:
@@ -165,7 +166,9 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
       else if (id === 'xcode') items[id] = has ? { state: 'ok', detail: 'Xcode 26.1' } : { state: 'missing', detail: '' };
       else items[id] = has ? { state: 'ok', detail: { clt: '/Library/Developer/CommandLineTools', homebrew: '/opt/homebrew/bin/brew' }[id] || `/opt/homebrew/bin/${id}` } : { state: 'missing', detail: id === 'homebrew' ? arch : '' };
     }
-    items.shellenv = { state: 'ok', detail: `${HOME}/.zprofile` };
+    // Same as mac_setup.sh status: ready only once Homebrew is installed and the profile lines are written.
+    if (!world.installed.has('homebrew')) items.shellenv = { state: 'missing', detail: 'needs Homebrew first' };
+    else items.shellenv = world.installed.has('shellenv') ? { state: 'ok', detail: `${HOME}/.zprofile` } : { state: 'missing', detail: '' };
     return items;
   }
 
@@ -198,7 +201,7 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
         if (fails()) { bad(`Domain ${d.name}: Cloudflare isn't active for it yet — change the nameservers where you bought it (Domain step); after that it usually takes under an hour, sometimes longer`); break; }
         ok(`Domain ${d.name}: active on Cloudflare`);
         if (secrets.CLOUDFLARE_DNS_API_TOKEN) ok('Cloudflare DNS token: active'); else bad('Cloudflare DNS token: not saved yet — save it in the Domain step');
-        if (/^[a-f0-9]{32}$/i.test(d.zoneId || '')) ok('Zone ID saved'); else bad('Zone ID: not saved yet — get it in the Domain step');
+        if (/^[a-f0-9]{32}$/i.test(d.zoneId || '')) ok('Zone ID saved'); else bad("ShipKit hasn't found your domain on Cloudflare yet — open the Domain step and click Look again");
         break;
       }
       case 'apple':
@@ -246,6 +249,11 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
   const ACCOUNTS = { cloudflare: 'linda@example.com', railway: 'linda@example.com', expo: 'linda' };
   async function whoami(service) {
     return world.loggedIn.has(service) ? ACCOUNTS[service] ?? null : null;
+  }
+
+  // claude.appStatus: the desktop app is missing on a fresh Mac; the command follows the mock install.
+  async function claudeAppStatus() {
+    return { app: world.scenario !== 'fresh-mac', cli: world.installed.has('claude') };
   }
 
   async function whois() {
@@ -319,6 +327,7 @@ export function createMock({ scenario = 'happy', delayMs = 350, arch = 'arm64' }
       macStatus: async () => macStatus(),
       gitIdentity,
       whoami,
+      claudeAppStatus,
       whois,
       nameservers,
       dnsSnapshot,

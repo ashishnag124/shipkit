@@ -69,15 +69,26 @@ export function hasAccount(view, svc) {
   return v === true ? 'yes' : v === false ? 'no' : null;
 }
 
-// Has the person done this login? True when: the login job finished this session, or the
-// last real check passed, or a login recorded who they are and no check has run since.
-// (A recorded account with a failed check is NOT ready: they need to connect again.)
+// Has the person done this login? Main keeps <svc>.connected in state (false when the latest
+// check failed, true after a login or a passing check); when it is there, it decides. Before
+// it exists: the login job finished this session, or the last real check passed, or a login
+// recorded who they are and no check has run since.
 export function loginDone(view, svc, jobKeys, accountField) {
+  const c = (st(view)[svc] || {}).connected;
+  if (typeof c === 'boolean') return c;
   const jobs = (view && view.jobs) || {};
   if (jobKeys.some((k) => jobs[k] && jobs[k].state === 'done')) return true;
   const v = view && view.verified && view.verified[svc];
   if (v) return !!v.ok;
   return !!(accountField && (st(view)[svc] || {})[accountField]);
+}
+
+// A small collapsed block that stays open across re-renders (keyed by `key`).
+const openMinis = new Set();
+export function mini(key, summary, ...children) {
+  const el = h('details', { class: 'sk-mini', open: openMinis.has(key) }, h('summary', null, summary), ...children);
+  el.addEventListener('toggle', () => { if (el.open) openMinis.add(key); else openMinis.delete(key); });
+  return el;
 }
 
 // Plain-words error shown under a button.
@@ -127,6 +138,7 @@ export function checkNow(ctx, service, label = 'Check now') {
   return h('div', { class: 'sk-check' }, run, box);
 }
 export function lastCheck(service) { return lastChecks.get(service); }
+export function forgetCheck(service) { lastChecks.delete(service); }
 
 // Runs a real check once without a click (e.g. Xcode is already installed), keeping the
 // result for checkNow() to show. Same check.run as the button; it never fakes a pass.

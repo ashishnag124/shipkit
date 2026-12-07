@@ -2,8 +2,10 @@
 // without asking. Rule syntax checked 2026-12-06 against
 // https://code.claude.com/docs/en/permissions: `Bash(cmd:*)` is a documented equivalent of
 // `Bash(cmd *)` (prefix match; also matches the bare command); a rule without `*` is exact.
-import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync, writeFileSync, copyFileSync, mkdirSync, accessSync, statSync, constants } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { childEnv } from './env.js';
 
 export const READONLY_RULES = [
   'Bash(bash ~/.config/ai-builder/bin/check_setup.sh:*)',
@@ -45,4 +47,18 @@ export function mergeAllowRules(settingsPath, rules = READONLY_RULES) {
   mkdirSync(dirname(settingsPath), { recursive: true, mode: 0o700 });
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
   return { added };
+}
+
+// claude.appStatus: is the Claude desktop app installed (/Applications or ~/Applications),
+// and is a `claude` command on the PATH ShipKit gives its child processes?
+const isApp = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+const isExecutable = (p) => {
+  try { return statSync(p).isFile() && (accessSync(p, constants.X_OK), true); } catch { return false; }
+};
+// systemApps: tests only.
+export function claudeAppStatus({ shimDir, env = process.env, systemApps = '/Applications' } = {}) {
+  const home = env.HOME || homedir();
+  const app = [join(systemApps, 'Claude.app'), join(home, 'Applications', 'Claude.app')].some(isApp);
+  const cli = childEnv({ shimDir, base: env }).PATH.split(delimiter).some((d) => d && isExecutable(join(d, 'claude')));
+  return { app, cli };
 }

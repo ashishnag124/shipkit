@@ -144,10 +144,12 @@ export function secretPresence() {
 // [[:space:]] as bash/sed see it in a UTF-8 locale on macOS: ASCII whitespace plus
 // Unicode spaces such as U+00A0 (not U+200B or U+FEFF).
 const SPACE = "[ \\t\\n\\v\\f\\r\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+// The app's wording; set_secret.sh keeps its own Terminal wording (--clipboard).
+export const EMPTY_SECRET = "Nothing to save yet — copy the token from the website, then paste it here.";
 const trimSpace = (v) => v.replace(new RegExp(`^${SPACE}+`), "").replace(new RegExp(`${SPACE}+$`), "");
 export function cleanSecret(name, raw) {
   if (typeof name !== "string" || !/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error("That isn't a valid secret name.");
-  if (typeof raw !== "string") throw new Error("Nothing to save — the value was empty.");
+  if (typeof raw !== "string") throw new Error(EMPTY_SECRET);
   // set_secret.sh: drop every CR, trim each line, join the lines.
   let v = raw.replace(/\r/g, "").split("\n").map(trimSpace).join("");
   if (v.startsWith(`${name}=`)) v = v.slice(name.length + 1);
@@ -156,7 +158,7 @@ export function cleanSecret(name, raw) {
     if (v.endsWith(q)) v = v.slice(0, -q.length);
   }
   v = trimSpace(v);
-  if (!v) throw new Error("Nothing to save — the value was empty. If you used --clipboard, click the site's Copy button first.");
+  if (!v) throw new Error(EMPTY_SECRET);
   if (v.includes("'")) throw new Error("That value contains a quote character, which isn't expected. Copy it again from the website.");
   if (!name.endsWith("_PATH") && new RegExp(SPACE).test(v)) throw new Error("That value has a space in the middle — it probably isn't the right thing. Copy just the token and try again.");
   return v;

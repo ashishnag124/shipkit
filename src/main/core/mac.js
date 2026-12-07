@@ -83,7 +83,8 @@ export function toolIds(state) {
 }
 
 export const WAITING = {
-  clt: 'Apple’s pop-up: click Install (not Get Xcode), then Agree',
+  // VERIFY: "10 minutes or more" for the Command Line Tools download (seen 5-15+ minutes; varies with the connection).
+  clt: 'Apple’s pop-up: click Install (not Get Xcode), then Agree. Already clicked? It’s downloading now — this can take 10 minutes or more.',
   homebrew: 'Homebrew’s installer window: Continue → Agree → Install, then your Mac password',
 };
 const LABELS = {

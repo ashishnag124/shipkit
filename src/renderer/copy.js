@@ -52,7 +52,8 @@ export const GLOSSARY_ORDER = ['claudeCode', 'terminal', 'github', 'repo', 'pr',
 //   Railway: 30-day trial, then Free ($0, sleeps when idle) or Hobby ($5/month) — railway.com/pricing  VERIFY
 //   GitHub, Cloudflare Workers/D1, Expo: free tiers are enough to start           VERIFY
 export const COST = {
-  claude: { what: 'Your Claude plan', price: 'Your current plan — nothing extra' },
+  // VERIFY: Claude Code needs a paid Claude plan (claude.ai/pricing). No price is stated here on purpose.
+  claude: { what: 'Claude', price: 'Needs a paid Claude plan (you may already have one)' },
   github: { what: 'GitHub (stores your code)', price: 'Free' },
   cloudflare: { what: 'Cloudflare (puts websites online)', price: 'Free' },
   cloudflareData: { what: 'Cloudflare D1 (saves simple data)', price: 'Free' },
@@ -66,7 +67,9 @@ export const COST = {
   expo: { what: 'Expo (builds iPhone apps online)', price: 'Free' }, // VERIFY
   xcode: { what: 'Xcode (Apple’s app-making tool)', price: 'Free' },
 };
-export const MONEY_RULE = 'Only Apple ($99 a year, only for iPhone apps) and buying a new domain (about $10–15 a year) ask for a card. If any other page asks for a card, stop — you don’t need it.'; // VERIFY figures
+export const MONEY_RULE = 'Only Apple ($99 a year, only for iPhone apps), buying a new domain (about $10–15 a year) and a paid Claude plan (if you don’t have one yet) ask for a card. If any other page asks for a card, stop — you don’t need it.'; // VERIFY figures
+// VERIFY: Claude Code is included in paid Claude plans only (claude.ai/pricing). Don't state a price.
+export const CLAUDE_PLAN = 'Claude Code needs a paid Claude plan — you may already have one.';
 
 // ---------- choices ----------
 export const REGISTRARS = ['GoDaddy', 'Squarespace', 'Namecheap', 'Porkbun', 'Cloudflare', 'Other'];
@@ -83,7 +86,16 @@ export const OWNER = {
 // VERIFY: $99/year; D-U-N-S is free and can take 1–2 weeks (developer.apple.com/support/D-U-N-S).
 export const OWNER_PATH = { fee: '$99 a year', dunsWait: '1–2 weeks' }; // VERIFY
 export const isOwnerPath = (owner) => owner === 'company' || owner === 'other';
-export function ownerMessage(name, owner) {
+
+// The one message to send the owner (Start the long waits and the iPhone step both show it).
+// ownerMessage(view) — reads state.name and state.apple.owner. Keep this signature stable.
+// (The older ownerMessage(name, owner) form still works.)
+export function ownerMessage(view, ownerArg) {
+  let name, owner;
+  if (view && typeof view === 'object') {
+    const s = view.state || view;
+    name = s.name; owner = (s.apple || {}).owner;
+  } else { name = view; owner = ownerArg; }
   const who = name ? name : 'me';
   const biz = owner === 'company' ? 'the company' : 'the business';
   return [
@@ -110,7 +122,11 @@ export const CONNECTION_LOST = 'ShipKit lost touch with its helper, so nothing c
 export const UNEXPECTED = 'Something unexpected went wrong. Your progress so far is saved.';
 export const BROWSER_NOTE = 'This opens in your browser. When you’re done there, come back to ShipKit.';
 export const COME_BACK_NOTE = 'When you’ve finished on the page in your browser, come back to this ShipKit window.';
-export const JOB_FAILED = 'That didn’t work this time. Nothing was changed, so it’s safe to try again.';
+export const JOB_FAILED = 'That didn’t work this time. It’s safe to try again.';
+// Under every failure box (jobPanel), and from the second failure of the same job in one visit.
+export const JOB_UNCHANGED = 'Nothing on your Mac, your website or your email was changed.';
+export const JOB_STUCK = 'Still not working? Click Finish this later, then Help → Copy diagnostics, and send it to someone who helps you with computers.';
+export const LATER_SAVED = 'Saved for later — it’s marked with an amber dot, and ShipKit will bring you back to it.';
 export const HELPER_NOTE = 'If you’re stuck, click “Copy diagnostics” and paste it into a message to whoever is helping you. It contains no passwords or keys.';
 
 // "about 1 hour 20 minutes", rounded to 5 minutes. Used everywhere a time is shown.

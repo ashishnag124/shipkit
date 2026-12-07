@@ -144,7 +144,7 @@ check_domain() {
   fi
   local zone; zone="$(state_get domain.zoneId)"
   if [[ "$zone" =~ ^[a-fA-F0-9]{32}$ ]]; then ok "Zone ID saved"
-  else missing domain "Zone ID: not saved yet — get it in the Domain step"; fi
+  else missing domain "ShipKit hasn't found your domain on Cloudflare yet — open the Domain step and click Look again"; fi
 }
 
 check_railway() {

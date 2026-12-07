@@ -36,6 +36,22 @@ export async function realNameservers(domain, { env } = {}) {
 
 export const onCloudflare = (ns) => ns.length > 0 && ns.every((n) => n.endsWith('.ns.cloudflare.com'));
 
+// The registrar's own default nameservers (checked with dig, 2026-12-06), so the UI can say
+// "GoDaddy still has its own nameservers" instead of "waiting for Cloudflare".
+const REGISTRAR_NS = [
+  [/\.domaincontrol\.com$/, 'GoDaddy'], // ns07.domaincontrol.com
+  [/\.registrar-servers\.com$/, 'Namecheap'], // dns1.registrar-servers.com
+  [/\.ns\.porkbun\.com$/, 'Porkbun'], // curitiba.ns.porkbun.com
+  [/\.squarespacedns\.com$/, 'Squarespace'], // ns01.squarespacedns.com
+  [/\.googledomains\.com$/, 'Squarespace'], // ns-cloud-a1.googledomains.com (Google Domains moved to Squarespace)
+];
+// The registrar's name when every nameserver is that registrar's default, else null.
+export function registrarDefaults(ns) {
+  if (!ns.length) return null;
+  const names = new Set(ns.map((n) => REGISTRAR_NS.find(([re]) => re.test(n))?.[1] ?? null));
+  return names.size === 1 && !names.has(null) ? [...names][0] : null;
+}
+
 // ---------- Cloudflare Zone ID (domain.zone) ----------
 // GET https://api.cloudflare.com/client/v4/zones?name=<domain> with the DNS token as Bearer.
 // Checked against https://developers.cloudflare.com/api/resources/zones/methods/list/ (2026-12-06):

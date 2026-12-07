@@ -1,8 +1,8 @@
 // Step 10: one button checks everything and saves Claude's memory, then shows what works
 // (green), what is only waiting on someone else (calm), and what doesn't work yet (amber,
 // each with its reason and "Fix this"). One main button at a time; the shell adds only Back.
-import { h, para, steps, button, callout, copyButton, details, textField, checkList } from '../ui.js';
-import { SERVICE_STEP, SERVICE_NAME } from '../copy.js';
+import { h, para, steps, button, callout, copyButton, details, textField, checkList, externalLink, diagnosticsButton } from '../ui.js';
+import { SERVICE_STEP, SERVICE_NAME, CLAUDE_PLAN } from '../copy.js';
 
 const st = (view) => (view && view.state) || {};
 
@@ -11,6 +11,14 @@ let loading = false;
 let run = null;        // { progress, label } while running
 let runError = '';
 let allowNote = '';
+let app;               // claude.appStatus → { app, cli }; undefined = not asked yet, null = couldn't tell
+
+async function loadApp(ctx) {
+  if (app !== undefined) return;
+  app = null;
+  try { app = (await ctx.call('claude.appStatus')) || null; } catch { app = null; }
+  ctx.rerender();
+}
 
 function norm(x) {
   if (typeof x === 'string') return { id: x, name: SERVICE_NAME[x] || x };
@@ -28,6 +36,7 @@ async function load(ctx) {
 
 async function runFinish(ctx) {
   runError = '';
+  app = undefined; // ask again whether the Claude app is installed
   run = { label: 'Starting…' };
   ctx.rerender();
   try {
@@ -42,11 +51,13 @@ async function runFinish(ctx) {
     }
     if (r && r.state === 'failed') throw new Error('The final check stopped before it finished.');
     result = (r && Array.isArray(r.connected)) ? r : await ctx.call('finish.result');
-    // Saved: this step is done. Services that failed stay amber on their own steps (main
-    // flips them back to pending), so re-read the view for the sidebar.
+    // Saved. This step gets its ✓ only when nothing is under "Not working yet" (things only
+    // waiting on someone else are fine). Services that failed stay amber on their own steps
+    // (main marks them), so re-read the view for the sidebar.
     // A step whose every check just passed gets its ✓ too (the honest rule: a real pass).
     if (result) {
-      const status = { finish: 'done' };
+      const wasDone = (st(ctx.view).status || {}).finish === 'done';
+      const status = { finish: sorted(ctx).notYet.length ? (wasDone ? 'recheck' : null) : 'done' };
       const ok = new Set(result.connected || []);
       const checked = [...ok, ...(result.notYet || [])].map((x) => (typeof x === 'string' ? x : x.service || x.id));
       for (const step of new Set(checked.map((svc) => SERVICE_STEP[svc]).filter((x) => x && x !== 'finish'))) {
@@ -109,7 +120,7 @@ function results(ctx) {
         h('span', null, h('b', null, (c.id === 'apple' && (st(ctx.view).apple || {}).owner === 'other' ? 'Waiting for the owner' : WAIT_NAME[c.id]) || `Waiting: ${c.name}`), ` — ${c.name}`),
         ...reasons(c.id).map((r) => h('span', { class: 'result-reason' }, r.text)),
         SERVICE_STEP[c.id] ? button('Open this step', () => ctx.goto(SERVICE_STEP[c.id]), { kind: 'link' }) : null))),
-      para({ class: 'sk-hint' }, 'This is normal and nothing is wrong. Open ShipKit again once it’s through, and click Check everything again and save.')) : null,
+      para({ class: 'sk-hint' }, 'This is normal and nothing is wrong — it doesn’t stop your setup from counting as finished. Open ShipKit again once it’s through, and click Check everything again and save.')) : null,
     notYet.length ? h('div', null,
       h('h3', null, 'Not working yet'),
       h('ul', { class: 'result-list notyet' }, notYet.map((c) => {
@@ -121,7 +132,9 @@ function results(ctx) {
             ...(why.length ? why.map((r) => h('span', { class: 'result-reason' }, r.text)) : c.detail ? [h('span', { class: 'result-reason' }, c.detail)] : [])),
           canFix ? button('Fix this', () => ctx.goto(SERVICE_STEP[c.id]), { kind: fixable[0] === c ? 'primary' : 'secondary' }) : null);
       })),
-      para({ class: 'sk-hint' }, 'Claude’s memory lists these as “not set up yet”, so Claude won’t assume they work. Fix one, then come back and check again.'))
+      para({ class: 'sk-hint' }, 'Claude’s memory lists these as “not set up yet”, so Claude won’t assume they work. Fix one, then come back and check again.'),
+      h('p', { class: 'sk-hint finish-help' }, 'Need a hand? ', diagnosticsButton('Copy diagnostics', { kind: 'link' }),
+        ' and paste it into a message to someone who helps you with computers. It contains no passwords or keys.'))
       : null,
     !notYet.length && !waiting.length ? callout('success', 'Everything you chose is connected and saved in Claude’s memory.') : null,
     ctx.level === 'comfortable' && Array.isArray(result.files) && result.files.length
@@ -140,10 +153,16 @@ function nextSteps(ctx) {
       h('h3', null, 'What to do next'),
       para(`Finish ${name} first, then come back here and click “Check everything again and save”. Claude needs ${missing === 'prereqs' ? 'these tools' : name} for its first test.`));
   }
+  loadApp(ctx);
+  // Only once ShipKit knows the Claude app is missing; if it couldn't tell, the plain step stays.
+  const noApp = app && app.app === false;
   return h('div', null,
     h('h3', null, 'What to do next'),
+    noApp ? callout('info', 'Get the Claude app first',
+      para('The Claude app isn’t on this Mac yet. ', externalLink('Get the Claude app', 'https://claude.ai/download'), ', install it and sign in.'),
+      para(CLAUDE_PLAN)) : null,
     steps([
-      h('span', null, 'Open the ', h('b', null, 'Claude'), ' app and click ', h('b', null, 'Code'), '.'), // VERIFY wording vs current Claude app
+      h('span', null, noApp ? 'Then open the ' : 'Open the ', h('b', null, 'Claude'), ' app and click ', h('b', null, 'Code'), '.'), // VERIFY wording vs current Claude app
       h('span', null, 'Type (or copy and paste) this:',
         h('div', { class: 'next-step' }, h('q', null, NEXT_PHRASE), copyButton(NEXT_PHRASE, 'Copy'))),
       'Claude makes a tiny test page and puts it online, so you can open it on your phone.',
@@ -205,21 +224,22 @@ export default {
       results(ctx),
 
       result ? nextSteps(ctx) : null,
-      closeArea,
-
-      h('h3', null, 'Fewer “Allow this?” questions (optional)'),
-      para('Claude asks before running commands. You can let it run the read-only “is everything still connected?” checks without asking. These checks can’t change anything.'),
-      permDone
-        ? para({ class: 'sk-saved' }, '✓ Done — Claude can run those checks without asking.')
-        : h('div', { class: 'sk-row' }, button('Let Claude run the checks without asking', async () => {
-          const r = await ctx.call('claude.allowChecks');
-          await ctx.patch({ status: { permissions: 'done' } });
-          allowNote = !isNew && r && Array.isArray(r.added) ? `Added ${r.added.length} rule${r.added.length === 1 ? '' : 's'} (a backup was saved first).` : '';
-          ctx.rerender();
-        }, { kind: 'secondary' })),
-      allowNote ? para({ class: 'sk-hint' }, allowNote) : null,
-
       ...otherTools,
+
+      details('More options', { key: 'finish-more' },
+        h('h4', null, 'Fewer “Allow this?” questions'),
+        para('Lets Claude run its read-only health checks without asking each time. You can leave this off.'),
+        permDone
+          ? para({ class: 'sk-saved' }, '✓ Done — Claude can run those checks without asking.')
+          : h('div', { class: 'sk-row' }, button('Let Claude run the checks without asking', async () => {
+            const r = await ctx.call('claude.allowChecks');
+            await ctx.patch({ status: { permissions: 'done' } });
+            allowNote = !isNew && r && Array.isArray(r.added) ? `Added ${r.added.length} rule${r.added.length === 1 ? '' : 's'} (a backup was saved first).` : '';
+            ctx.rerender();
+          }, { kind: 'secondary' })),
+        allowNote ? para({ class: 'sk-hint' }, allowNote) : null),
+
+      closeArea,
     );
   },
 
